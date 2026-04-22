@@ -1,0 +1,32 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<phpunit xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+         xsi:noNamespaceSchemaLocation="vendor/phpunit/phpunit/phpunit.xsd"
+         bootstrap="vendor/autoload.php"
+         colors="true"
+         failOnWarning="true"
+         failOnRisky="true"
+>
+    <testsuites>
+        <testsuite name="Unit">
+            <directory>tests/Unit</directory>
+        </testsuite>
+        <testsuite name="Feature">
+            <directory>tests/Feature</directory>
+        </testsuite>
+    </testsuites>
+
+    <source>
+        <include>
+            <directory suffix=".php">src</directory>
+        </include>
+    </source>
+
+    <php>
+        <env name="APP_ENV" value="testing"/>
+        <env name="MONTA_CLIENT_ID" value="test-client-id"/>
+        <env name="MONTA_CLIENT_SECRET" value="test-client-secret"/>
+        <env name="MONTA_BASE_URL" value="https://api.monta.com"/>
+        <env name="MONTA_API_VERSION" value="v2024-01-18"/>
+        <env name="CACHE_DRIVER" value="array"/>
+    </php>
+</phpunit>
