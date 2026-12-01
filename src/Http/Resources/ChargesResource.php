@@ -1,0 +1,56 @@
+<?php
+
+namespace Monta\PartnerApi\Http\Resources;
+
+use Monta\PartnerApi\Contracts\MontaClientInterface;
+
+/**
+ * Resource class for the Charges API domain.
+ */
+class ChargesResource
+{
+    public function __construct(private readonly MontaClientInterface $client) {}
+
+    /**
+     * List charges with optional filters / pagination.
+     *
+     * @param  array<string, mixed> $filters
+     * @return array<string, mixed>
+     */
+    public function list(array $filters = []): array
+    {
+        return $this->client->get('/charges', $filters)->json();
+    }
+
+    /**
+     * Retrieve a single charge by ID.
+     *
+     * @return array<string, mixed>
+     */
+    public function find(int|string $id): array
+    {
+        return $this->client->get("/charges/{$id}")->json();
+    }
+
+    /**
+     * Start a charge. This is never retried automatically, so a server error
+     * can't start the same charge twice.
+     *
+     * @param  array<string, mixed> $payload  Must include chargePointId, e.g. ['chargePointId' => 123]
+     * @return array<string, mixed>
+     */
+    public function start(array $payload): array
+    {
+        return $this->client->post('/charges', $payload)->json();
+    }
+
+    /**
+     * Stop a charge by its charge ID (not the charge point ID).
+     *
+     * @return array<string, mixed>
+     */
+    public function stop(int|string $chargeId): array
+    {
+        return $this->client->get("/charges/{$chargeId}/stop")->json();
+    }
+}

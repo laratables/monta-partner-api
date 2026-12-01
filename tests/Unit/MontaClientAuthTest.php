@@ -24,7 +24,7 @@ class MontaClientAuthTest extends TestCase
     public function test_refresh_token_posts_credentials_to_auth_endpoint(): void
     {
         Http::fake([
-            'https://api.monta.com/auth/token' => Http::response($this->tokenPayload(), 200),
+            'https://partner-api.monta.com/api/v1/auth/token' => Http::response($this->tokenPayload(), 200),
         ]);
 
         $client = $this->makeClient();
@@ -33,7 +33,7 @@ class MontaClientAuthTest extends TestCase
         $this->assertSame('test-access-token', $token);
 
         Http::assertSent(function ($request) {
-            return $request->url() === 'https://api.monta.com/auth/token'
+            return $request->url() === 'https://partner-api.monta.com/api/v1/auth/token'
                 && $request['clientId']     === 'test-client-id'
                 && $request['clientSecret'] === 'test-client-secret';
         });
@@ -42,18 +42,18 @@ class MontaClientAuthTest extends TestCase
     public function test_refresh_token_sends_monta_version_header(): void
     {
         Http::fake([
-            'https://api.monta.com/auth/token' => Http::response($this->tokenPayload(), 200),
+            'https://partner-api.monta.com/api/v1/auth/token' => Http::response($this->tokenPayload(), 200),
         ]);
 
         $this->makeClient()->refreshToken();
 
-        Http::assertSent(fn ($r) => $r->hasHeader('monta-version', 'v2024-01-18'));
+        Http::assertSent(fn ($r) => $r->hasHeader('Monta-Version', 'v1'));
     }
 
     public function test_refresh_token_stores_token_in_cache(): void
     {
         Http::fake([
-            'https://api.monta.com/auth/token' => Http::response($this->tokenPayload(), 200),
+            'https://partner-api.monta.com/api/v1/auth/token' => Http::response($this->tokenPayload(), 200),
         ]);
 
         $cache  = app('cache')->store('array');
@@ -68,7 +68,7 @@ class MontaClientAuthTest extends TestCase
     public function test_get_access_token_returns_cached_token_without_http_call(): void
     {
         Http::fake([
-            'https://api.monta.com/auth/token' => Http::response($this->tokenPayload('fresh'), 200),
+            'https://partner-api.monta.com/api/v1/auth/token' => Http::response($this->tokenPayload('fresh'), 200),
         ]);
 
         $cache     = app('cache')->store('array');
@@ -85,7 +85,7 @@ class MontaClientAuthTest extends TestCase
     public function test_get_access_token_fetches_new_token_when_cache_is_empty(): void
     {
         Http::fake([
-            'https://api.monta.com/auth/token' => Http::response($this->tokenPayload(), 200),
+            'https://partner-api.monta.com/api/v1/auth/token' => Http::response($this->tokenPayload(), 200),
         ]);
 
         $token = $this->makeClient()->getAccessToken();
@@ -97,7 +97,7 @@ class MontaClientAuthTest extends TestCase
     public function test_get_access_token_refreshes_when_cached_token_is_expired(): void
     {
         Http::fake([
-            'https://api.monta.com/auth/token' => Http::response($this->tokenPayload('new-token'), 200),
+            'https://partner-api.monta.com/api/v1/auth/token' => Http::response($this->tokenPayload('new-token'), 200),
         ]);
 
         $cache = app('cache')->store('array');
@@ -114,7 +114,7 @@ class MontaClientAuthTest extends TestCase
     public function test_get_access_token_refreshes_within_buffer_seconds(): void
     {
         Http::fake([
-            'https://api.monta.com/auth/token' => Http::response($this->tokenPayload('refreshed'), 200),
+            'https://partner-api.monta.com/api/v1/auth/token' => Http::response($this->tokenPayload('refreshed'), 200),
         ]);
 
         $cache = app('cache')->store('array');
@@ -131,7 +131,7 @@ class MontaClientAuthTest extends TestCase
     public function test_refresh_token_throws_on_non_2xx_response(): void
     {
         Http::fake([
-            'https://api.monta.com/auth/token' => Http::response(['error' => 'invalid_client'], 401),
+            'https://partner-api.monta.com/api/v1/auth/token' => Http::response(['error' => 'invalid_client'], 401),
         ]);
 
         $this->expectException(MontaAuthenticationException::class);
@@ -143,7 +143,7 @@ class MontaClientAuthTest extends TestCase
     public function test_refresh_token_throws_on_500_response(): void
     {
         Http::fake([
-            'https://api.monta.com/auth/token' => Http::response('Internal Server Error', 500),
+            'https://partner-api.monta.com/api/v1/auth/token' => Http::response('Internal Server Error', 500),
         ]);
 
         $this->expectException(MontaAuthenticationException::class);

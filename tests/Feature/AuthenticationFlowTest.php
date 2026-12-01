@@ -15,8 +15,8 @@ class AuthenticationFlowTest extends TestCase
     public function test_full_auth_and_api_call_flow(): void
     {
         Http::fake([
-            'https://api.monta.com/auth/token'    => Http::response($this->tokenPayload(), 200),
-            'https://api.monta.com/charge-points' => Http::response(['data' => [['id' => 1]]], 200),
+            'https://partner-api.monta.com/api/v1/auth/token'    => Http::response($this->tokenPayload(), 200),
+            'https://partner-api.monta.com/api/v1/charge-points' => Http::response(['data' => [['id' => 1]]], 200),
         ]);
 
         $client   = $this->app->make(MontaClientInterface::class);
@@ -32,9 +32,9 @@ class AuthenticationFlowTest extends TestCase
     public function test_token_is_reused_across_multiple_requests(): void
     {
         Http::fake([
-            'https://api.monta.com/auth/token'    => Http::response($this->tokenPayload(), 200),
-            'https://api.monta.com/charge-points' => Http::response(['data' => []], 200),
-            'https://api.monta.com/charges'       => Http::response(['data' => []], 200),
+            'https://partner-api.monta.com/api/v1/auth/token'    => Http::response($this->tokenPayload(), 200),
+            'https://partner-api.monta.com/api/v1/charge-points' => Http::response(['data' => []], 200),
+            'https://partner-api.monta.com/api/v1/charges'       => Http::response(['data' => []], 200),
         ]);
 
         $client = $this->app->make(MontaClientInterface::class);
@@ -43,7 +43,7 @@ class AuthenticationFlowTest extends TestCase
 
         // Auth should only be called once despite two API requests
         Http::assertSent(function ($request) {
-            return $request->url() === 'https://api.monta.com/auth/token';
+            return $request->url() === 'https://partner-api.monta.com/api/v1/auth/token';
         });
 
         Http::assertSentCount(3); // 1 auth + 2 API calls
@@ -52,10 +52,10 @@ class AuthenticationFlowTest extends TestCase
     public function test_token_is_refreshed_after_cache_expiry(): void
     {
         Http::fake([
-            'https://api.monta.com/auth/token'    => Http::sequence()
+            'https://partner-api.monta.com/api/v1/auth/token'    => Http::sequence()
                 ->push($this->tokenPayload('first-token'), 200)
                 ->push($this->tokenPayload('second-token'), 200),
-            'https://api.monta.com/charge-points' => Http::response(['data' => []], 200),
+            'https://partner-api.monta.com/api/v1/charge-points' => Http::response(['data' => []], 200),
         ]);
 
         $cache  = app('cache')->store('array');
@@ -77,8 +77,8 @@ class AuthenticationFlowTest extends TestCase
     public function test_401_clears_cache_and_throws(): void
     {
         Http::fake([
-            'https://api.monta.com/auth/token'    => Http::response($this->tokenPayload(), 200),
-            'https://api.monta.com/charge-points' => Http::response(['message' => 'Unauthorized'], 401),
+            'https://partner-api.monta.com/api/v1/auth/token'    => Http::response($this->tokenPayload(), 200),
+            'https://partner-api.monta.com/api/v1/charge-points' => Http::response(['message' => 'Unauthorized'], 401),
         ]);
 
         $cache  = app('cache')->store('array');
@@ -96,8 +96,8 @@ class AuthenticationFlowTest extends TestCase
     public function test_api_error_response_throws_monta_api_exception(): void
     {
         Http::fake([
-            'https://api.monta.com/auth/token' => Http::response($this->tokenPayload(), 200),
-            'https://api.monta.com/charges'    => Http::response(['message' => 'Charge point offline'], 422),
+            'https://partner-api.monta.com/api/v1/auth/token' => Http::response($this->tokenPayload(), 200),
+            'https://partner-api.monta.com/api/v1/charges'    => Http::response(['message' => 'Charge point offline'], 422),
         ]);
 
         $client = $this->app->make(MontaClientInterface::class);
@@ -111,7 +111,7 @@ class AuthenticationFlowTest extends TestCase
     public function test_auth_failure_throws_authentication_exception(): void
     {
         Http::fake([
-            'https://api.monta.com/auth/token' => Http::response(['error' => 'invalid_client'], 401),
+            'https://partner-api.monta.com/api/v1/auth/token' => Http::response(['error' => 'invalid_client'], 401),
         ]);
 
         $client = $this->app->make(MontaClientInterface::class);
@@ -124,7 +124,7 @@ class AuthenticationFlowTest extends TestCase
     public function test_all_http_verbs_include_bearer_token(): void
     {
         Http::fake([
-            'https://api.monta.com/auth/token' => Http::response($this->tokenPayload(), 200),
+            'https://partner-api.monta.com/api/v1/auth/token' => Http::response($this->tokenPayload(), 200),
             '*' => Http::response([], 200),
         ]);
 

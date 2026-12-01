@@ -103,45 +103,4 @@ class ChargePointsResourceTest extends TestCase
 
         $this->assertSame($payload, $result);
     }
-
-    public function test_start_charge_posts_to_correct_endpoint(): void
-    {
-        $payload = ['chargeId' => 99];
-
-        $this->client
-            ->shouldReceive('post')
-            ->once()
-            ->with('/charge-points/5/start', [])
-            ->andReturn($this->buildResponse($payload));
-
-        $result = $this->resource->startCharge(5);
-
-        $this->assertSame($payload, $result);
-    }
-
-    public function test_start_charge_passes_additional_payload(): void
-    {
-        $extra = ['userId' => 10];
-
-        $this->client
-            ->shouldReceive('post')
-            ->once()
-            ->with('/charge-points/5/start', $extra)
-            ->andReturn($this->buildResponse(['chargeId' => 100]));
-
-        $this->resource->startCharge(5, $extra);
-    }
-
-    public function test_stop_charge_posts_to_correct_endpoint(): void
-    {
-        $this->client
-            ->shouldReceive('post')
-            ->once()
-            ->with('/charge-points/5/stop')
-            ->andReturn($this->buildResponse(['stopped' => true]));
-
-        $result = $this->resource->stopCharge(5);
-
-        $this->assertSame(['stopped' => true], $result);
-    }
 }

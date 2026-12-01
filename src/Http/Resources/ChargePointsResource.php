@@ -7,8 +7,8 @@ use Monta\PartnerApi\Contracts\MontaClientInterface;
 /**
  * Resource class for the Charge Points API domain.
  *
- * This is a template — copy it for Charges, Teams, Wallets, Webhooks, etc.
  * Each method calls the underlying MontaClient and returns the decoded JSON.
+ * To start or stop a charge, use ChargesResource.
  *
  * Usage via DI:
  *   public function __construct(private ChargePointsResource $chargePoints) {}
@@ -48,26 +48,5 @@ class ChargePointsResource
     public function update(int|string $id, array $data): array
     {
         return $this->client->patch("/charge-points/{$id}", $data)->json();
-    }
-
-    /**
-     * Start a charge on the given charge point.
-     *
-     * @param  array<string, mixed> $payload
-     * @return array<string, mixed>
-     */
-    public function startCharge(int|string $chargePointId, array $payload = []): array
-    {
-        return $this->client->post("/charge-points/{$chargePointId}/start", $payload)->json();
-    }
-
-    /**
-     * Stop the active charge on the given charge point.
-     *
-     * @return array<string, mixed>
-     */
-    public function stopCharge(int|string $chargePointId): array
-    {
-        return $this->client->post("/charge-points/{$chargePointId}/stop")->json();
     }
 }

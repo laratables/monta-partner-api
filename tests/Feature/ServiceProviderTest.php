@@ -36,8 +36,8 @@ class ServiceProviderTest extends TestCase
     {
         $this->assertSame('test-client-id',     config('monta.client_id'));
         $this->assertSame('test-client-secret',  config('monta.client_secret'));
-        $this->assertSame('https://api.monta.com', config('monta.base_url'));
-        $this->assertSame('v2024-01-18',          config('monta.version'));
+        $this->assertSame('https://partner-api.monta.com/api/v1', config('monta.base_url'));
+        $this->assertSame('v1',          config('monta.version'));
     }
 
     public function test_facade_resolves_to_correct_implementation(): void
@@ -48,8 +48,8 @@ class ServiceProviderTest extends TestCase
     public function test_facade_get_makes_authenticated_request(): void
     {
         Http::fake([
-            'https://api.monta.com/auth/token'   => Http::response($this->tokenPayload(), 200),
-            'https://api.monta.com/charge-points' => Http::response(['data' => []], 200),
+            'https://partner-api.monta.com/api/v1/auth/token'   => Http::response($this->tokenPayload(), 200),
+            'https://partner-api.monta.com/api/v1/charge-points' => Http::response(['data' => []], 200),
         ]);
 
         $response = Monta::get('/charge-points');
@@ -61,8 +61,8 @@ class ServiceProviderTest extends TestCase
     public function test_facade_post_makes_authenticated_request(): void
     {
         Http::fake([
-            'https://api.monta.com/auth/token' => Http::response($this->tokenPayload(), 200),
-            'https://api.monta.com/charges'    => Http::response(['id' => 1], 201),
+            'https://partner-api.monta.com/api/v1/auth/token' => Http::response($this->tokenPayload(), 200),
+            'https://partner-api.monta.com/api/v1/charges'    => Http::response(['id' => 1], 201),
         ]);
 
         $response = Monta::post('/charges', ['chargePointId' => 5]);

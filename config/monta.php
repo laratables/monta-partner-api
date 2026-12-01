@@ -22,8 +22,8 @@ return [
     |--------------------------------------------------------------------------
     */
 
-    'base_url' => env('MONTA_BASE_URL', 'https://api.monta.com'),
-    'version'  => env('MONTA_API_VERSION', 'v2024-01-18'),
+    'base_url' => env('MONTA_BASE_URL', 'https://partner-api.monta.com/api/v1'),
+    'version'  => env('MONTA_API_VERSION', 'v1'),
 
     /*
     |--------------------------------------------------------------------------
@@ -46,6 +46,11 @@ return [
     |--------------------------------------------------------------------------
     | HTTP Client Options
     |--------------------------------------------------------------------------
+    |
+    | Retries apply to GET requests only, and only on 5xx responses. Writes
+    | (POST/PATCH/PUT/DELETE) are never retried, so a server error can't
+    | cause the same charge to be started twice.
+    |
     */
 
     'http' => [

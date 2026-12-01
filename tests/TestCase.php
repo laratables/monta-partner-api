@@ -16,8 +16,8 @@ abstract class TestCase extends OrchestraTestCase
     {
         $app['config']->set('monta.client_id',     'test-client-id');
         $app['config']->set('monta.client_secret',  'test-client-secret');
-        $app['config']->set('monta.base_url',       'https://api.monta.com');
-        $app['config']->set('monta.version',        'v2024-01-18');
+        $app['config']->set('monta.base_url',       'https://partner-api.monta.com/api/v1');
+        $app['config']->set('monta.version',        'v1');
         $app['config']->set('monta.cache.store',    'array');
         $app['config']->set('monta.cache.key',      'monta_access_token');
         $app['config']->set('monta.cache.ttl_buffer_seconds', 30);

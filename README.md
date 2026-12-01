@@ -32,8 +32,8 @@ MONTA_CLIENT_ID=your-client-id
 MONTA_CLIENT_SECRET=your-client-secret
 
 # Optional — these are the defaults:
-MONTA_BASE_URL=https://api.monta.com
-MONTA_API_VERSION=v2024-01-18
+MONTA_BASE_URL=https://partner-api.monta.com/api/v1
+MONTA_API_VERSION=v1
 MONTA_CACHE_STORE=default      # any Laravel cache store
 MONTA_HTTP_TIMEOUT=30
 MONTA_HTTP_CONNECT_TIMEOUT=10
@@ -60,7 +60,7 @@ class ChargeController extends Controller
 
     public function start(int $id): JsonResponse
     {
-        $result = $this->monta->post("/charge-points/{$id}/start")->json();
+        $result = $this->monta->post('/charges', ['chargePointId' => $id])->json();
         return response()->json($result);
     }
 }
@@ -83,9 +83,10 @@ The client works with any endpoint from the [Monta API docs](https://docs.partne
 — just pass the path and any parameters:
 
 ```php
-// Charges
+// Charges — start with POST /charges, stop with GET /charges/{id}/stop
 $charges = $this->monta->get('/charges', ['pageSize' => 25, 'page' => 1])->json();
 $charge  = $this->monta->post('/charges', ['chargePointId' => 123])->json();
+$this->monta->get("/charges/{$charge['id']}/stop");
 
 // Teams
 $teams = $this->monta->get('/teams')->json();
@@ -122,24 +123,57 @@ $response->successful();      // true if 2xx
 
 ### Domain resource classes
 
-Copy `ChargePointsResource` as a template for each API domain (Charges, Teams,
-Wallets, Webhooks…):
+Typed resource classes wrap the most common flows. They resolve from the
+container automatically. Type-hint them wherever you need them:
+
+| Class | Endpoints |
+|---|---|
+| `ChargePointsResource` | `list`, `find`, `update` on `/charge-points` |
+| `ChargesResource` | `list`, `find`, `start` (`POST /charges`), `stop` (`GET /charges/{id}/stop`) |
+| `PriceGroupsResource` | `list`, `find`, `create` (`POST`), `update` (`PUT`), `delete`, `apply` (`PUT /price-groups/{id}/apply`), `setDefault` (`PUT /price-groups/{id}/default`) |
+| `TeamMemberProfilesResource` | `list`, `find`, `create`, `delete`, `updateMembers` (`POST /team-member-profiles/{id}/members`) on `/team-member-profiles` |
+| `TeamMembersResource` | `list`, `find`, `create`, `update`, `delete` on `/team-members` |
+
+#### Example: pricing and members
 
 ```php
-use Monta\PartnerApi\Http\Resources\ChargePointsResource;
+use Monta\PartnerApi\Http\Resources\PriceGroupsResource;
+use Monta\PartnerApi\Http\Resources\TeamMemberProfilesResource;
+use Monta\PartnerApi\Http\Resources\TeamMembersResource;
 
-// Register in a service provider:
-$this->app->bind(ChargePointsResource::class, fn($app) =>
-    new ChargePointsResource($app->make(MontaClientInterface::class))
-);
+// 1. Create a price group. The kWh rate is set on the group itself
+//    (masterPrice + type of 'public' or 'member'). No separate tariff step is needed.
+$group = $priceGroups->create([
+    'name'        => 'Members rate',
+    'type'        => 'member',
+    'masterPrice' => [/* see Monta docs for the price shape */],
+]);
 
-// Use in a controller:
-public function __construct(private ChargePointsResource $chargePoints) {}
+// 2. Apply it to charge points, sites or team members
+$priceGroups->apply($group['id'], [
+    'selectedChargePointIds' => [101, 102],
+    'selectedSiteIds'        => [55],
+]);
 
-public function index(): JsonResponse
-{
-    return response()->json($this->chargePoints->list(['pageSize' => 50]));
-}
+// 3. Create a member profile, then invite members by email.
+//    teamId goes in the body. No need to create the user first.
+$profile = $profiles->create(['teamId' => 123, 'name' => 'Staff']);
+$members->create([
+    'teamId'              => 123,
+    'teamMemberProfileId' => $profile['id'],
+    'email'               => 'driver@example.com',
+]);
+
+// Public drivers don't need adding to the team at all.
+```
+
+#### Example: charges
+
+```php
+use Monta\PartnerApi\Http\Resources\ChargesResource;
+
+$charge = $charges->start(['chargePointId' => 123]);
+$charges->stop($charge['id']); // charge ID, not charge point ID
 ```
 
 ---
@@ -176,6 +210,15 @@ transparently.
 
 ---
 
+## Retries
+
+Only `GET` requests are retried, and only on 5xx responses, using `http.retry` in the
+config. `POST`, `PATCH`, `PUT` and `DELETE` are never retried automatically.
+Retrying a `POST /charges` after a server error could otherwise start the same
+charge twice.
+
+---
+
 ## Testing
 
 ### Running the test suite
@@ -205,8 +248,8 @@ $this->mock(MontaClientInterface::class, function ($mock) {
 
 // Or use Http::fake() to intercept at the HTTP layer:
 Http::fake([
-    'https://api.monta.com/auth/token'    => Http::response(['accessToken' => 'tok', 'expiresIn' => 3600]),
-    'https://api.monta.com/charge-points' => Http::response(['data' => []]),
+    'https://partner-api.monta.com/api/v1/auth/token'    => Http::response(['accessToken' => 'tok', 'expiresIn' => 3600]),
+    'https://partner-api.monta.com/api/v1/charge-points' => Http::response(['data' => []]),
 ]);
 ```
 
@@ -226,7 +269,11 @@ src/
 ├── Http/
 │   ├── MontaClient.php               Core client (auth + all verbs)
 │   └── Resources/
-│       └── ChargePointsResource.php  Example domain resource — copy this pattern
+│       ├── ChargePointsResource.php
+│       ├── ChargesResource.php
+│       ├── PriceGroupsResource.php
+│       ├── TeamMemberProfilesResource.php
+│       └── TeamMembersResource.php
 ├── Support/
 │   └── MontaToken.php                Token value object with expiry
 └── MontaServiceProvider.php          Auto-discovered service provider
@@ -241,7 +288,7 @@ tests/
 │   ├── ExceptionsTest.php            Exception message / code derivation
 │   ├── MontaClientAuthTest.php       Token fetch, caching, refresh
 │   ├── MontaClientHttpTest.php       HTTP verbs, headers, error handling
-│   └── ChargePointsResourceTest.php  Resource method → client delegation
+│   └── *ResourceTest.php             Resource method → client delegation
 └── Feature/
     ├── AuthenticationFlowTest.php    Full auth + API call flows
     └── ServiceProviderTest.php       DI bindings, singleton, facade, config

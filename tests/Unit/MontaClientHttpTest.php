@@ -14,7 +14,7 @@ class MontaClientHttpTest extends TestCase
     private function makeAuthenticatedClient(): MontaClient
     {
         Http::fake([
-            'https://api.monta.com/auth/token' => Http::response($this->tokenPayload(), 200),
+            'https://partner-api.monta.com/api/v1/auth/token' => Http::response($this->tokenPayload(), 200),
         ]);
 
         $client = new MontaClient(app('cache')->store('array'), config('monta'));
@@ -34,7 +34,7 @@ class MontaClientHttpTest extends TestCase
         $client = $this->makeAuthenticatedClient();
 
         Http::fake([
-            'https://api.monta.com/charge-points*' => Http::response(['data' => []], 200),
+            'https://partner-api.monta.com/api/v1/charge-points*' => Http::response(['data' => []], 200),
         ]);
 
         $response = $client->get('/charge-points', ['pageSize' => 10]);
@@ -66,7 +66,7 @@ class MontaClientHttpTest extends TestCase
 
         $client->get('/charge-points');
 
-        Http::assertSent(fn ($r) => $r->hasHeader('monta-version', 'v2024-01-18'));
+        Http::assertSent(fn ($r) => $r->hasHeader('Monta-Version', 'v1'));
     }
 
     public function test_get_passes_query_parameters(): void
@@ -210,5 +210,59 @@ class MontaClientHttpTest extends TestCase
         } catch (MontaApiException $e) {
             $this->assertSame(422, $e->getStatusCode());
         }
+    }
+
+    // -------------------------------------------------------------------------
+    // Retries
+    // -------------------------------------------------------------------------
+
+    public function test_get_is_retried_on_5xx(): void
+    {
+        config()->set('monta.http.retry.times', 3);
+        $client = $this->makeAuthenticatedClient();
+
+        Http::fake(['*' => Http::sequence()
+            ->push(['message' => 'Server Error'], 500)
+            ->push(['data' => []], 200),
+        ]);
+
+        $response = $client->get('/charge-points');
+
+        $this->assertTrue($response->successful());
+        Http::assertSentCount(2);
+    }
+
+    public function test_get_throws_monta_api_exception_when_retries_are_exhausted(): void
+    {
+        config()->set('monta.http.retry.times', 3);
+        $client = $this->makeAuthenticatedClient();
+
+        Http::fake(['*' => Http::response(['message' => 'Server Error'], 500)]);
+
+        try {
+            $client->get('/charge-points');
+            $this->fail('Expected MontaApiException');
+        } catch (MontaApiException $e) {
+            $this->assertSame(500, $e->getStatusCode());
+        }
+
+        Http::assertSentCount(3);
+    }
+
+    public function test_post_is_never_retried(): void
+    {
+        config()->set('monta.http.retry.times', 3);
+        $client = $this->makeAuthenticatedClient();
+
+        Http::fake(['*' => Http::response(['message' => 'Server Error'], 500)]);
+
+        try {
+            $client->post('/charges', ['chargePointId' => 123]);
+            $this->fail('Expected MontaApiException');
+        } catch (MontaApiException $e) {
+            $this->assertSame(500, $e->getStatusCode());
+        }
+
+        Http::assertSentCount(1);
     }
 }

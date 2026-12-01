@@ -7,6 +7,22 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [2.0.0] - 2026-12-01
+
+### Changed
+- **BREAKING:** Default base URL is now `https://partner-api.monta.com/api/v1` (was `https://api.monta.com`)
+- **BREAKING:** Default API version is now `v1`, sent as the `Monta-Version` header. The date-based versions are being retired
+- Only `GET` requests are retried on 5xx. Writes are never retried, so a server error can't start the same charge twice
+- Exhausted retries now raise `MontaApiException` instead of a raw `RequestException`
+
+### Added
+- `ChargesResource`: `start()` (`POST /charges`) and `stop()` (`GET /charges/{id}/stop`)
+- `PriceGroupsResource`: create with `masterPrice` and `type`, update (`PUT`), `apply()` (`PUT`) with `selectedChargePointIds` / `selectedSiteIds`, and `setDefault()` (`PUT /price-groups/{id}/default`)
+- `TeamMemberProfilesResource` (`/team-member-profiles`, including `updateMembers()` → `POST /team-member-profiles/{id}/members`) and `TeamMembersResource` (`/team-members`), with `teamId` in the body
+
+### Removed
+- **BREAKING:** `ChargePointsResource::startCharge()` and `stopCharge()`, which called non-existent endpoints. Use `ChargesResource` instead
+
 ## [1.0.0] - 2026-04-22
 
 ### Added

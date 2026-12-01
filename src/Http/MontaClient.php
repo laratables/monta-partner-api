@@ -30,8 +30,8 @@ class MontaClient implements MontaClientInterface
      */
     public function __construct(private readonly Cache $cache, array $config)
     {
-        $this->baseUrl        = rtrim($config['base_url']    ?? 'https://api.monta.com', '/');
-        $this->version        = $config['version']           ?? 'v2024-01-18';
+        $this->baseUrl        = rtrim($config['base_url']    ?? 'https://partner-api.monta.com/api/v1', '/');
+        $this->version        = $config['version']           ?? 'v1';
         $this->clientId       = $config['client_id']         ?? '';
         $this->clientSecret   = $config['client_secret']     ?? '';
         $this->ttlBuffer      = (int) ($config['cache']['ttl_buffer_seconds'] ?? 30);
@@ -49,7 +49,7 @@ class MontaClient implements MontaClientInterface
     public function get(string $endpoint, array $query = []): Response
     {
         return $this->handleResponse(
-            $this->authorizedRequest()->get($this->url($endpoint), $query)
+            $this->authorizedRequest(retry: true)->get($this->url($endpoint), $query)
         );
     }
 
@@ -100,7 +100,7 @@ class MontaClient implements MontaClientInterface
     public function refreshToken(): string
     {
         $response = Http::timeout(15)
-            ->withHeader('monta-version', $this->version)
+            ->withHeader('Monta-Version', $this->version)
             ->post($this->baseUrl . '/auth/token', [
                 'clientId'     => $this->clientId,
                 'clientSecret' => $this->clientSecret,
@@ -128,19 +128,29 @@ class MontaClient implements MontaClientInterface
     // Internals
     // -------------------------------------------------------------------------
 
-    private function authorizedRequest(): PendingRequest
+    /**
+     * Only safe (idempotent) requests should be retried — retrying a POST after
+     * a server error could, for example, start the same charge twice.
+     */
+    private function authorizedRequest(bool $retry = false): PendingRequest
     {
-        return Http::withToken($this->getAccessToken())
-            ->withHeader('monta-version', $this->version)
+        $request = Http::withToken($this->getAccessToken())
+            ->withHeader('Monta-Version', $this->version)
             ->withHeader('Accept', 'application/json')
             ->contentType('application/json')
             ->timeout($this->timeout)
-            ->connectTimeout($this->connectTimeout)
-            ->retry(
-                $this->retryTimes,
-                $this->retrySleep,
-                fn (\Exception $e) => $e instanceof RequestException && $e->response->status() >= 500,
-            );
+            ->connectTimeout($this->connectTimeout);
+
+        if (! $retry) {
+            return $request;
+        }
+
+        return $request->retry(
+            $this->retryTimes,
+            $this->retrySleep,
+            fn (\Exception $e) => $e instanceof RequestException && $e->response->status() >= 500,
+            throw: false,
+        );
     }
 
     private function url(string $endpoint): string
