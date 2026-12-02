@@ -37,10 +37,11 @@ class PriceGroupsResource
     }
 
     /**
- * Create a price group.
+     * Create a price group.
      *
-     * Include the kWh rate as masterPrice and a type of 'public' or 'member',
-     * e.g. ['name' => 'Members', 'type' => 'member', 'masterPrice' => [...]].
+     * Required: name, type ('public' or 'member') and masterPrice (the kWh rate).
+     * Optional: teamId and fees.
+     * e.g. ['name' => 'Members', 'type' => 'member', 'masterPrice' => [...], 'teamId' => 123].
      *
      * @param  array<string, mixed> $data
      * @return array<string, mixed>
@@ -74,7 +75,9 @@ class PriceGroupsResource
     /**
      * Apply a price group to charge points, sites or team members.
      *
-     * @param  array<string, mixed> $data  e.g. ['selectedChargePointIds' => [1, 2], 'selectedSiteIds' => [3]]
+     * Fields: selectedChargePointIds, selectedSiteIds and teamId (for team members).
+     *
+     * @param  array<string, mixed> $data  e.g. ['selectedChargePointIds' => [1, 2], 'selectedSiteIds' => [3], 'teamId' => 123]
      * @return array<string, mixed>
      */
     public function apply(int|string $id, array $data): array

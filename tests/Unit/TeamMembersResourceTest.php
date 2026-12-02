@@ -41,10 +41,10 @@ class TeamMembersResourceTest extends TestCase
         $this->client
             ->shouldReceive('get')
             ->once()
-            ->with('/team-members', ['pageSize' => 10])
+            ->with('/team-members', ['perPage' => 10])
             ->andReturn($this->buildResponse($payload));
 
-        $result = $this->resource->list(['pageSize' => 10]);
+        $result = $this->resource->list(['perPage' => 10]);
 
         $this->assertSame($payload, $result);
     }
@@ -71,10 +71,10 @@ class TeamMembersResourceTest extends TestCase
         $this->client
             ->shouldReceive('post')
             ->once()
-            ->with('/team-members', ['teamId' => 123, 'email' => 'driver@example.com'])
+            ->with('/team-members', ['teamId' => 123, 'role' => 'user', 'email' => 'driver@example.com', 'notifyUser' => true])
             ->andReturn($this->buildResponse($payload));
 
-        $result = $this->resource->create(['teamId' => 123, 'email' => 'driver@example.com']);
+        $result = $this->resource->create(['teamId' => 123, 'role' => 'user', 'email' => 'driver@example.com', 'notifyUser' => true]);
 
         $this->assertSame($payload, $result);
     }

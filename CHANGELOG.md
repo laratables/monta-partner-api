@@ -7,6 +7,22 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [2.0.1] - 2026-12-02
+
+### Fixed
+- `PriceGroupsResource::update()` now uses `PUT /price-groups/{id}` (was `PATCH`)
+- `PriceGroupsResource::apply()` now uses `PUT /price-groups/{id}/apply` (was `POST`)
+
+### Added
+- `PriceGroupsResource::setDefault()` → `PUT /price-groups/{id}/default`
+- `TeamMemberProfilesResource::updateMembers()` → `POST /team-member-profiles/{id}/members` to add or remove members (`action`, `team_member_ids`)
+- Technical documentation: `docs/Monta-API-Technical-Documentation.md` and `docs/Monta-API-Technical-Documentation-v1.4.docx`
+
+### Changed
+- Docblocks and README now list the required and optional fields from Monta's docs for creating a price group, creating a member profile, inviting a team member (`role`, one of `email`/`userId`/`phone`, `notifyUser`) and starting a charge (`payingTeamId`, `chargePointId`, `userId`)
+- `apply()` documents `teamId` for applying a price group to team members
+- Pagination examples use `perPage` and a zero-based `page` (was `pageSize`)
+
 ## [2.0.0] - 2026-12-01
 
 ### Changed
@@ -17,8 +33,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 - `ChargesResource`: `start()` (`POST /charges`) and `stop()` (`GET /charges/{id}/stop`)
-- `PriceGroupsResource`: create with `masterPrice` and `type`, update (`PUT`), `apply()` (`PUT`) with `selectedChargePointIds` / `selectedSiteIds`, and `setDefault()` (`PUT /price-groups/{id}/default`)
-- `TeamMemberProfilesResource` (`/team-member-profiles`, including `updateMembers()` → `POST /team-member-profiles/{id}/members`) and `TeamMembersResource` (`/team-members`), with `teamId` in the body
+- `PriceGroupsResource`: create with `masterPrice` and `type`, and `apply()` with `selectedChargePointIds` / `selectedSiteIds`
+- `TeamMemberProfilesResource` (`/team-member-profiles`) and `TeamMembersResource` (`/team-members`), with `teamId` in the body
 
 ### Removed
 - **BREAKING:** `ChargePointsResource::startCharge()` and `stopCharge()`, which called non-existent endpoints. Use `ChargesResource` instead

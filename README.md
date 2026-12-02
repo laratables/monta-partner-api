@@ -54,13 +54,13 @@ class ChargeController extends Controller
 
     public function index(): JsonResponse
     {
-        $data = $this->monta->get('/charge-points', ['pageSize' => 25])->json();
+        $data = $this->monta->get('/charge-points', ['perPage' => 25])->json();
         return response()->json($data);
     }
 
     public function start(int $id): JsonResponse
     {
-        $result = $this->monta->post('/charges', ['chargePointId' => $id])->json();
+        $result = $this->monta->post('/charges', ['payingTeamId' => 10, 'chargePointId' => $id])->json();
         return response()->json($result);
     }
 }
@@ -71,8 +71,8 @@ class ChargeController extends Controller
 ```php
 use Monta\PartnerApi\Facades\Monta;
 
-$chargePoints = Monta::get('/charge-points', ['pageSize' => 50])->json();
-$charge       = Monta::post('/charges', ['chargePointId' => 123])->json();
+$chargePoints = Monta::get('/charge-points', ['perPage' => 50])->json();
+$charge       = Monta::post('/charges', ['payingTeamId' => 10, 'chargePointId' => 123])->json();
 $updated      = Monta::patch('/charge-points/456', ['name' => 'Bay 1'])->json();
 Monta::delete('/webhooks/789');
 ```
@@ -84,8 +84,8 @@ The client works with any endpoint from the [Monta API docs](https://docs.partne
 
 ```php
 // Charges — start with POST /charges, stop with GET /charges/{id}/stop
-$charges = $this->monta->get('/charges', ['pageSize' => 25, 'page' => 1])->json();
-$charge  = $this->monta->post('/charges', ['chargePointId' => 123])->json();
+$charges = $this->monta->get('/charges', ['perPage' => 25, 'page' => 0])->json();
+$charge  = $this->monta->post('/charges', ['payingTeamId' => 10, 'chargePointId' => 123])->json();
 $this->monta->get("/charges/{$charge['id']}/stop");
 
 // Teams
@@ -131,7 +131,7 @@ container automatically. Type-hint them wherever you need them:
 | `ChargePointsResource` | `list`, `find`, `update` on `/charge-points` |
 | `ChargesResource` | `list`, `find`, `start` (`POST /charges`), `stop` (`GET /charges/{id}/stop`) |
 | `PriceGroupsResource` | `list`, `find`, `create` (`POST`), `update` (`PUT`), `delete`, `apply` (`PUT /price-groups/{id}/apply`), `setDefault` (`PUT /price-groups/{id}/default`) |
-| `TeamMemberProfilesResource` | `list`, `find`, `create`, `delete`, `updateMembers` (`POST /team-member-profiles/{id}/members`) on `/team-member-profiles` |
+| `TeamMemberProfilesResource` | `list`, `find`, `create`, `update` (`PATCH`), `delete`, `updateMembers` (`POST /team-member-profiles/{id}/members`, add/remove members) on `/team-member-profiles` |
 | `TeamMembersResource` | `list`, `find`, `create`, `update`, `delete` on `/team-members` |
 
 #### Example: pricing and members
@@ -143,25 +143,38 @@ use Monta\PartnerApi\Http\Resources\TeamMembersResource;
 
 // 1. Create a price group. The kWh rate is set on the group itself
 //    (masterPrice + type of 'public' or 'member'). No separate tariff step is needed.
+//    Required: name, type, masterPrice. Optional: teamId, fees.
 $group = $priceGroups->create([
     'name'        => 'Members rate',
     'type'        => 'member',
     'masterPrice' => [/* see Monta docs for the price shape */],
+    'teamId'      => 123, // optional
 ]);
 
 // 2. Apply it to charge points, sites or team members
 $priceGroups->apply($group['id'], [
     'selectedChargePointIds' => [101, 102],
     'selectedSiteIds'        => [55],
+    'teamId'                 => 123, // apply to the team's members
 ]);
 
 // 3. Create a member profile, then invite members by email.
 //    teamId goes in the body. No need to create the user first.
-$profile = $profiles->create(['teamId' => 123, 'name' => 'Staff']);
+$profile = $profiles->create([
+    'teamId'                      => 123,
+    'name'                        => 'Staff',
+    'description'                 => 'Staff charging',
+    'role'                        => 'user',
+    'teamWalletChargePaymentType' => 'team',
+    'canPayForChargesCountryIds'  => [1],
+    'priceGroupId'                => $group['id'], // optional: defaults to the team's default price group
+]);
 $members->create([
     'teamId'              => 123,
+    'role'                => 'user',                // required
+    'email'               => 'driver@example.com',  // or userId, or phone (only one)
     'teamMemberProfileId' => $profile['id'],
-    'email'               => 'driver@example.com',
+    'notifyUser'          => true,                  // defaults to false: no invite is sent
 ]);
 
 // Public drivers don't need adding to the team at all.
@@ -172,7 +185,11 @@ $members->create([
 ```php
 use Monta\PartnerApi\Http\Resources\ChargesResource;
 
-$charge = $charges->start(['chargePointId' => 123]);
+$charge = $charges->start([
+    'payingTeamId'  => 10,   // required
+    'chargePointId' => 123,  // required
+    'userId'        => 456,  // optional: the driver the charge is for
+]);
 $charges->stop($charge['id']); // charge ID, not charge point ID
 ```
 

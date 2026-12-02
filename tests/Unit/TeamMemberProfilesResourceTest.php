@@ -41,10 +41,10 @@ class TeamMemberProfilesResourceTest extends TestCase
         $this->client
             ->shouldReceive('get')
             ->once()
-            ->with('/team-member-profiles', ['pageSize' => 10])
+            ->with('/team-member-profiles', ['perPage' => 10])
             ->andReturn($this->buildResponse($payload));
 
-        $result = $this->resource->list(['pageSize' => 10]);
+        $result = $this->resource->list(['perPage' => 10]);
 
         $this->assertSame($payload, $result);
     }
@@ -71,10 +71,26 @@ class TeamMemberProfilesResourceTest extends TestCase
         $this->client
             ->shouldReceive('post')
             ->once()
-            ->with('/team-member-profiles', ['teamId' => 123, 'name' => 'Staff'])
+            ->with('/team-member-profiles', ['teamId' => 123, 'name' => 'Staff', 'description' => 'Staff charging', 'role' => 'user', 'teamWalletChargePaymentType' => 'team', 'canPayForChargesCountryIds' => [1]])
             ->andReturn($this->buildResponse($payload));
 
-        $result = $this->resource->create(['teamId' => 123, 'name' => 'Staff']);
+        $result = $this->resource->create(['teamId' => 123, 'name' => 'Staff', 'description' => 'Staff charging', 'role' => 'user', 'teamWalletChargePaymentType' => 'team', 'canPayForChargesCountryIds' => [1]]);
+
+        $this->assertSame($payload, $result);
+    }
+
+    public function test_update_calls_patch_with_id_and_data(): void
+    {
+        $data    = ['name' => 'Staff', 'priceGroupId' => 7];
+        $payload = ['id' => 5];
+
+        $this->client
+            ->shouldReceive('patch')
+            ->once()
+            ->with('/team-member-profiles/5', $data)
+            ->andReturn($this->buildResponse($payload));
+
+        $result = $this->resource->update(5, $data);
 
         $this->assertSame($payload, $result);
     }
@@ -96,7 +112,7 @@ class TeamMemberProfilesResourceTest extends TestCase
 
     public function test_update_members_posts_to_members_endpoint(): void
     {
-        $data    = ['teamMemberIds' => [1, 2]];
+        $data    = ['action' => 'add', 'team_member_ids' => [1, 2]];
         $payload = ['id' => 5];
 
         $this->client

@@ -37,7 +37,7 @@ class MontaClientHttpTest extends TestCase
             'https://partner-api.monta.com/api/v1/charge-points*' => Http::response(['data' => []], 200),
         ]);
 
-        $response = $client->get('/charge-points', ['pageSize' => 10]);
+        $response = $client->get('/charge-points', ['perPage' => 10]);
 
         $this->assertTrue($response->successful());
 
@@ -75,11 +75,11 @@ class MontaClientHttpTest extends TestCase
 
         Http::fake(['*' => Http::response([], 200)]);
 
-        $client->get('/charge-points', ['page' => 2, 'pageSize' => 25]);
+        $client->get('/charge-points', ['page' => 2, 'perPage' => 25]);
 
         Http::assertSent(function ($request) {
             return str_contains($request->url(), 'page=2')
-                && str_contains($request->url(), 'pageSize=25');
+                && str_contains($request->url(), 'perPage=25');
         });
     }
 

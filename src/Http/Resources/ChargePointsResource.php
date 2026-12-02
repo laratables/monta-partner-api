@@ -12,7 +12,7 @@ use Monta\PartnerApi\Contracts\MontaClientInterface;
  *
  * Usage via DI:
  *   public function __construct(private ChargePointsResource $chargePoints) {}
- *   $this->chargePoints->list(['pageSize' => 50]);
+ *   $this->chargePoints->list(['perPage' => 50]);
  */
 class ChargePointsResource
 {

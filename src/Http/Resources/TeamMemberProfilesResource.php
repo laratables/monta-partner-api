@@ -33,9 +33,13 @@ class TeamMemberProfilesResource
     }
 
     /**
- * Create a team member profile.
+     * Create a team member profile.
      *
-     * The teamId goes in the request body, e.g. ['teamId' => 123, 'name' => 'Staff'].
+     * Required: name, description, role ('admin', 'user' or 'other'),
+     * teamWalletChargePaymentType (e.g. 'none', 'team', 'all') and
+     * canPayForChargesCountryIds. Optional: teamId, priceGroupId (defaults to the
+     * team's default price group), costGroupId, kwhPriceCapAc/Dc, the can*
+     * permission flags and the reimbursement settings.
      *
      * @param  array<string, mixed> $data
      * @return array<string, mixed>
@@ -43,6 +47,22 @@ class TeamMemberProfilesResource
     public function create(array $data): array
     {
         return $this->client->post('/team-member-profiles', $data)->json();
+    }
+
+    /**
+     * Update a team member profile's settings, which apply to every member in it.
+     *
+     * Fields include name, description, role ('admin', 'user' or 'other'),
+     * teamWalletChargePaymentType (e.g. 'none', 'team', 'all'),
+     * canPayForChargesCountryIds, priceGroupId (defaults to the team's default
+     * price group), costGroupId, kwhPriceCapAc/Dc and the can* permission flags.
+     *
+     * @param  array<string, mixed> $data
+     * @return array<string, mixed>
+     */
+    public function update(int|string $id, array $data): array
+    {
+        return $this->client->patch("/team-member-profiles/{$id}", $data)->json();
     }
 
     /**
@@ -56,9 +76,9 @@ class TeamMemberProfilesResource
     }
 
     /**
-     * Update the members assigned to a team member profile.
+     * Add or remove members of a team member profile.
      *
-     * @param  array<string, mixed> $data
+     * @param  array<string, mixed> $data  e.g. ['action' => 'add', 'team_member_ids' => [1, 2]] ('add' or 'remove')
      * @return array<string, mixed>
      */
     public function updateMembers(int|string $id, array $data): array

@@ -36,7 +36,10 @@ class ChargesResource
      * Start a charge. This is never retried automatically, so a server error
      * can't start the same charge twice.
      *
-     * @param  array<string, mixed> $payload  Must include chargePointId, e.g. ['chargePointId' => 123]
+     * Required: payingTeamId and chargePointId. Optional: userId, the driver
+     * the charge is started on behalf of.
+     *
+     * @param  array<string, mixed> $payload  e.g. ['payingTeamId' => 10, 'chargePointId' => 123, 'userId' => 456]
      * @return array<string, mixed>
      */
     public function start(array $payload): array

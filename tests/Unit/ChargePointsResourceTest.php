@@ -51,7 +51,7 @@ class ChargePointsResourceTest extends TestCase
 
     public function test_list_passes_filters_to_get(): void
     {
-        $filters = ['pageSize' => 50, 'page' => 2];
+        $filters = ['perPage' => 50, 'page' => 2];
 
         $this->client
             ->shouldReceive('get')

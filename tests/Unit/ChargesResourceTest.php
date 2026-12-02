@@ -41,10 +41,10 @@ class ChargesResourceTest extends TestCase
         $this->client
             ->shouldReceive('get')
             ->once()
-            ->with('/charges', ['pageSize' => 10])
+            ->with('/charges', ['perPage' => 10])
             ->andReturn($this->buildResponse($payload));
 
-        $result = $this->resource->list(['pageSize' => 10]);
+        $result = $this->resource->list(['perPage' => 10]);
 
         $this->assertSame($payload, $result);
     }
@@ -71,10 +71,10 @@ class ChargesResourceTest extends TestCase
         $this->client
             ->shouldReceive('post')
             ->once()
-            ->with('/charges', ['chargePointId' => 123])
+            ->with('/charges', ['payingTeamId' => 10, 'chargePointId' => 123])
             ->andReturn($this->buildResponse($payload));
 
-        $result = $this->resource->start(['chargePointId' => 123]);
+        $result = $this->resource->start(['payingTeamId' => 10, 'chargePointId' => 123]);
 
         $this->assertSame($payload, $result);
     }

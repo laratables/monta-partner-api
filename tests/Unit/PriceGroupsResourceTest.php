@@ -41,10 +41,10 @@ class PriceGroupsResourceTest extends TestCase
         $this->client
             ->shouldReceive('get')
             ->once()
-            ->with('/price-groups', ['pageSize' => 10])
+            ->with('/price-groups', ['perPage' => 10])
             ->andReturn($this->buildResponse($payload));
 
-        $result = $this->resource->list(['pageSize' => 10]);
+        $result = $this->resource->list(['perPage' => 10]);
 
         $this->assertSame($payload, $result);
     }
@@ -116,10 +116,10 @@ class PriceGroupsResourceTest extends TestCase
         $this->client
             ->shouldReceive('put')
             ->once()
-            ->with('/price-groups/5/apply', ['selectedChargePointIds' => [1, 2], 'selectedSiteIds' => [3]])
+            ->with('/price-groups/5/apply', ['selectedChargePointIds' => [1, 2], 'selectedSiteIds' => [3], 'teamId' => 123])
             ->andReturn($this->buildResponse($payload));
 
-        $result = $this->resource->apply(5, ['selectedChargePointIds' => [1, 2], 'selectedSiteIds' => [3]]);
+        $result = $this->resource->apply(5, ['selectedChargePointIds' => [1, 2], 'selectedSiteIds' => [3], 'teamId' => 123]);
 
         $this->assertSame($payload, $result);
     }

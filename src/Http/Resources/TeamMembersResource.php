@@ -7,8 +7,8 @@ use Monta\PartnerApi\Contracts\MontaClientInterface;
 /**
  * Resource class for the Team Members API domain.
  *
- * Members can be invited by email directly — there's no need to create the
- * user first. Public drivers don't need adding to a team at all.
+ * Members can be invited by email or phone directly — there's no need to
+ * create the user first. Public drivers don't need adding to a team at all.
  */
 class TeamMembersResource
 {
@@ -36,10 +36,17 @@ class TeamMembersResource
     }
 
     /**
- * Add (invite) a team member.
+     * Add (invite) a team member.
      *
-     * The teamId goes in the request body and members can be invited by email,
-     * e.g. ['teamId' => 123, 'email' => 'driver@example.com', 'teamMemberProfileId' => 45].
+     * Required: role ('admin', 'user' or 'other'), plus exactly one of userId,
+     * email or phone (E.164, e.g. +447700900123). Never send more than one.
+     * Optional fields include teamId, teamMemberProfileId, priceGroupId (defaults
+     * to the team's default price group), chargePointIds and partnerExternalId.
+     *
+     * notifyUser defaults to false, so set it to true to send the invitation
+     * email/SMS. immediateAccess grants access without waiting for acceptance.
+     *
+     * e.g. ['teamId' => 123, 'role' => 'user', 'email' => 'driver@example.com', 'teamMemberProfileId' => 45, 'notifyUser' => true].
      *
      * @param  array<string, mixed> $data
      * @return array<string, mixed>
