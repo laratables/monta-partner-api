@@ -7,6 +7,33 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [2.1.0] - 2026-12-02
+
+### Added
+- Resource contracts in `Monta\PartnerApi\Contracts\Resources`: `Listable`, `Findable`, `Creatable`, `Updatable`, `Deletable`, and `CrudResource` (all five). Each resource implements the ones it supports
+- `SitesResource`: `list()`, `find()`, `create()`, `update()` (`PATCH /sites/{siteId}`) and `delete()` on `/sites`
+- `TeamsResource`: `list()`, `find()`, `create()`, `update()` (`PATCH /teams/{id}`) and `delete()` on `/teams`
+- `ChargePointsResource::delete()` → `DELETE /charge-points/{chargePointId}`
+- `ChargePointsResource::map()` → `GET /charge-points/map` (bounding box, zoom, `includeBusy`, `includeAllOperators`)
+- `ChargesResource::deleteOdometerReading()` → `DELETE /charges/{chargeId}/odometer-readings/{readingId}`
+- `TeamMembersResource::accept()` → `POST /team-members/{id}/accept`
+- `TeamMembersResource::resendInvite()` → `POST /team-members/{id}/resend-invite`
+- `TeamMembersResource::bulkInvite()` → `POST /team-members/bulk` (up to 50 members; failures are reported per member in the response, not thrown)
+- `TeamMembersResource::transferOwnership()` → `PATCH /team-members/{id}/transfer-ownership`
+- `TeamMembersResource::reject()` → `POST /team-members/{id}/reject`
+- `TeamMembersResource::spending()` → `GET /teams/{teamId}/member-spending` (each accepted member's spend caps and usage this period)
+
+### Changed
+- On a 401, the client now refreshes the token and resends the request once, instead of throwing straight away. `MontaAuthenticationException` is only thrown if the retry also returns 401
+- Resource methods return `[]` instead of `null` (or a `TypeError`) when Monta sends an empty body
+- GET requests are now also retried on 429 (waiting for `Retry-After`, capped at 5 seconds) and on connection errors, as well as 5xx. Writes are still never retried
+- Fetching a new token is guarded by a cache lock, so concurrent workers don't all request one at once. It falls back to an unlocked fetch on stores without lock support
+- **Possibly breaking:** `delete()` methods return `array` (`[]` for an empty body) instead of `?array`. Code that checks for `null` must check for an empty array instead
+- README: the examples use confirmed routes, and a new section shows how to call routes the package doesn't wrap
+
+### Fixed
+- `composer.json` author no longer uses placeholder details
+
 ## [2.0.1] - 2026-12-02
 
 ### Fixed
@@ -16,7 +43,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Added
 - `PriceGroupsResource::setDefault()` → `PUT /price-groups/{id}/default`
 - `TeamMemberProfilesResource::updateMembers()` → `POST /team-member-profiles/{id}/members` to add or remove members (`action`, `team_member_ids`)
-- Technical documentation: `docs/Monta-API-Technical-Documentation.md` and `docs/Monta-API-Technical-Documentation-v1.4.docx`
+- Technical documentation: `docs/Monta-API-Technical-Documentation.md`
 
 ### Changed
 - Docblocks and README now list the required and optional fields from Monta's docs for creating a price group, creating a member profile, inviting a team member (`role`, one of `email`/`userId`/`phone`, `notifyUser`) and starting a charge (`payingTeamId`, `chargePointId`, `userId`)

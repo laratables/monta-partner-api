@@ -4,7 +4,7 @@
 
 | Item | Detail |
 |---|---|
-| **Version** | 1.4 (aligned with `laratables/monta-partner-api` v2.0.0) |
+| **Version** | 1.5 (aligned with `laratables/monta-partner-api` v2.1.0) |
 | **Date** | 2 December 2026 |
 | **Audience** | Internal technical staff only |
 | **API version** | v1 |
@@ -85,7 +85,7 @@ Monta-Version: v1
 }
 ```
 
-The response contains the access token and its lifetime in seconds. The package expects `accessToken` and `expiresIn`, and also accepts `access_token` and `expires_in`. The exact response shape hasn't been checked against Monta's docs (Q12):
+The response contains the access token and its lifetime in seconds. The package expects `accessToken` and `expiresIn`, and also accepts `access_token` and `expires_in`. The exact response field names haven't been checked against Monta's docs:
 
 ```json
 {
@@ -108,7 +108,8 @@ The Laravel package handles tokens for you:
 
 - The token is cached in the Laravel cache store set by `MONTA_CACHE_STORE`.
 - It is refreshed **30 seconds before expiry** (`cache.ttl_buffer_seconds`) to avoid clock-skew races.
-- A **401** from any endpoint clears the cached token and throws `MontaAuthenticationException`. The package does **not** retry the call. The next request fetches a fresh token automatically.
+- On a **401** from any endpoint, the package clears the cached token, fetches a new one and resends the request **once**. This is safe for every verb, because Monta rejects a 401 before doing anything. If the retry is also a 401, it throws `MontaAuthenticationException`.
+- When the token is missing or stale, a cache lock (on stores that support locks: array, file, database, redis, memcached) makes sure only one worker fetches a new token. The others wait up to 5 seconds and reuse it.
 - The token response is parsed in both camelCase (`accessToken`/`expiresIn`) and snake_case (`access_token`/`expires_in`). If no expiry is returned, it defaults to 3600 seconds.
 
 ### 2.3 Getting credentials
@@ -123,7 +124,11 @@ Scopes we need:
 |---|---|
 | `team-members:read` | Listing and retrieving team members and member profiles |
 | `team-members:write` | Creating, updating and deleting team members and member profiles |
-| Charge, charge point and price group scopes | The routes in sections 6 and 8. Check the exact scope names in Monta Hub. |
+| `teams:read` / `teams:write` / `teams:delete` | Teams |
+| `charge-points:read` / `charge-points:write` / `charge-points:delete` | Sites and charge points |
+| `map:read` | `GET /charge-points/map` |
+| `charge-odometer:delete` | Withdrawing odometer readings |
+| Charge and price group scopes | Sections 6 and 8. Check the exact scope names in Monta Hub. |
 
 > **Server-to-server only.** `clientId` and `clientSecret` must never reach a browser or mobile app. All calls must come from the backend.
 
@@ -159,7 +164,7 @@ Team
 
 ## 4. Expected Pricing Behaviour
 
-> **To be confirmed with Monta.** The order below is our working understanding. Monta has **not** confirmed it. Treat it as a design assumption until they do (see [section 13](#13-open-questions), Q11).
+> **To be confirmed with Monta.** The order below is our working understanding. Monta has **not** confirmed it. Treat it as a design assumption until they do (see [section 13](#13-open-questions), Q1).
 
 | Order | Expected rule |
 |---|---|
@@ -189,7 +194,7 @@ A car park has one set of charge points and two rates. Public drivers pay the pu
 There are six steps. There's no need to create a user first, because staff are invited straight into the team.
 
 ```
-1. Create team
+1. Create team and site
 2. Create price groups ──► Public (public) + Staff (member)
 3. Set Public as default
 4. Apply Public to the site / charge points
@@ -197,17 +202,71 @@ There are six steps. There's no need to create a user first, because staff are i
 6. Invite staff ──► teamMemberProfileId = Staff profile
 ```
 
-### Step 1 — Create the team
+### Step 1 — Create the team and site
+
+**1a. Create the team**
 
 | Method | Endpoint | Purpose | Status |
 |---|---|---|---|
-| `POST` | `/teams` | Create the team (car park operator) | **Confirm fields** |
+| `POST` | `/teams` | Create the team (car park operator) | **Confirmed** |
+
+| Field | Type | Required | Notes |
+|---|---|---|---|
+| `name` | string | **Yes** | Team name |
+| `contactEmail` | string | **Yes** | Returned as `email` by the GET routes |
+| `type` | enum | **Yes** | `private`, `professional`, `operator` |
+| `address` | object | **Yes** | Only `countryId` is mandatory. `address1`, `city` and `zipCode` must be given together or all left null. |
+| `userId` / `userEmail` | int64 / string | No | The team owner |
+| `operatorId` | int64 | No | Defaults to the consumer's operator |
+| `financeEmail`, `legalEmail` | string | No | |
+| `companyName`, `vatNumber`, `companyRegistrationNumber` | string | No | |
+| `category` | string | No | e.g. `parking`, `company`, `fleet`. Monta picks a default from `type`. |
+| `joinCode` | string | No | 4–50 characters, unique across Monta (422 if taken). Generated if omitted. |
+
+`partnerExternalId` and `partnerCustomPayload` are deprecated on teams. Use `customFields` instead.
 
 ```json
-{ "name": "Acme Car Park" }
+{
+  "name": "Acme Car Park",
+  "contactEmail": "ops@acme.test",
+  "type": "professional",
+  "category": "parking",
+  "address": { "countryId": 1 }
+}
 ```
 
 Keep the returned `id` as `teamId`.
+
+**1b. Create the site**
+
+| Method | Endpoint | Purpose | Status |
+|---|---|---|---|
+| `POST` | `/sites` | Create the car park site | **Confirmed** |
+
+| Field | Type | Required | Notes |
+|---|---|---|---|
+| `teamId` | int64 | **Yes** | The team from 1a |
+| `name` | string | **Yes** | Site name |
+| `visibility` | enum | **Yes** | `public` (any Monta user can charge) or `private` (team members / access-token holders only). This does **not** control map visibility. |
+| `address` | object | **Yes** | `countryId` always required. Either give `address1`, `city` and `zipCode` (coordinates are geocoded), or leave them null and send `latitude`/`longitude`. |
+| `latitude` / `longitude` | number | If no street address | Overrides geocoding when sent |
+| `showOnMap` | bool | No | Default `true`. Independent of `visibility`. |
+| `driverSupportVisibility` | enum | No | `inherit` (default), `public`, `off` |
+| `partnerExternalId` | string | No | Our own reference |
+| `note` | string | No | Visible in the app |
+
+`operatorId` is deprecated on sites, because a site always takes its team's operator.
+
+```json
+{
+  "teamId": 123,
+  "name": "Acme Car Park — Leeds",
+  "visibility": "public",
+  "address": { "countryId": 1, "address1": "1 High St", "city": "Leeds", "zipCode": "LS1 1AA" }
+}
+```
+
+Keep the returned `id` for step 4. Charge points are then assigned to the site.
 
 ### Step 2 — Create the two price groups
 
@@ -270,7 +329,7 @@ No request body.
 { "teamId": 123 }
 ```
 
-> **Site vs team.** For a car park, applying to the site is simpler. Applying with `teamId` appears to cover **all** of the team's members, so don't use it for a staff-only rate. Link the staff rate through the profile in step 5 instead. This is our reading of the docs and still needs confirming (Q9 and Q10).
+> **Site vs team.** For a car park, applying to the site is simpler. Applying with `teamId` appears to cover **all** of the team's members, so don't use it for a staff-only rate. Link the staff rate through the profile in step 5 instead. This is our reading of the docs and still needs confirming (Q2).
 
 ### Step 5 — Create the Staff member profile
 
@@ -336,7 +395,7 @@ No request body.
 
 Keep the returned `id`. In the examples below it is `202`.
 
-> We don't yet know how to look up country IDs (Q7 in [section 13](#13-open-questions)). `[1]` is a placeholder.
+> We don't yet know how to look up country IDs (Q3 in [section 13](#13-open-questions)). `[1]` is a placeholder.
 
 ### Step 6 — Invite staff into the team
 
@@ -344,7 +403,7 @@ Keep the returned `id`. In the examples below it is `202`.
 |---|---|---|---|
 | `POST` | `/team-members` | Create (invite) a team member | **Confirmed** |
 
-**Who to invite: send exactly one of these three.** Monta's field notes say the other two "must not be provided". The page summary says "and/or", so this still needs confirming.
+**Who to invite: send exactly one of these three.** Each field's note in Monta's docs says the other two "must not be provided".
 
 | Field | Type | Notes |
 |---|---|---|
@@ -424,17 +483,34 @@ The route is confirmed. We assume it accepts the same fields as create ([step 5]
 
 ### 7.4 Other team member routes
 
-These exist in Monta's docs but aren't wrapped by the package yet. Call them with the generic client (see [10.3](#103-generic-client)).
+| Method | Endpoint | Purpose | Package method |
+|---|---|---|---|
+| `POST` | `/team-members/{id}/accept` | Approve a member who requested to join | `accept($id)` |
+| `POST` | `/team-members/{id}/reject` | Reject a member who requested to join or was invited | `reject($id)` |
+| `POST` | `/team-members/{id}/resend-invite` | Resend an invite and reset its expiry | `resendInvite($id)` |
+| `POST` | `/team-members/bulk` | Invite up to 50 members in one request | `bulkInvite($data)` |
+| `PATCH` | `/team-members/{id}/transfer-ownership` | Make this member the team owner | `transferOwnership($id)` |
+| `GET` | `/teams/{teamId}/member-spending` | Members' spend caps and usage this period | `spending($teamId)` |
 
-| Purpose | Method |
-|---|---|
-| Approve a member who requested to join | `POST` |
-| Resend an invite and reset its expiry | `POST` |
-| Bulk invite team members | `POST` |
-| Reject a member who requested to join or was invited | `POST` |
-| Transfer team ownership to another member | `PATCH` |
-| List a team's members with their spending-limit usage | `GET` |
-| "Team member changed" webhook | webhook |
+All are **Confirmed**. None of them takes a request body except bulk invite.
+
+**Bulk invite.** The body is `teamId` plus `members`, a list of 1–50 items. Each item takes the same fields as a single invite (step 6). Each member is processed independently, and the response lists the outcome of each one in order. **A failure on one member doesn't fail the request or throw**, so check every entry in the response.
+
+```json
+{
+  "teamId": 123,
+  "members": [
+    { "role": "user", "email": "a@acme.test", "teamMemberProfileId": 202, "notifyUser": true },
+    { "role": "user", "phone": "+447700900123", "teamMemberProfileId": 202, "notifyUser": true }
+  ]
+}
+```
+
+**Transfer ownership.** This reassigns the team owner and **all team charge points** to the target member, and promotes them to admin.
+
+**Member spending.** This returns the team's accepted members. Each one comes with the spending limits that apply to them, set either on the member or on their member profile, plus what they've used and have left this period. Limits on the whole team, a charge key or a vehicle aren't included.
+
+Monta's docs also list a "Team member changed" webhook.
 
 ---
 
@@ -444,7 +520,7 @@ These exist in Monta's docs but aren't wrapped by the package yet. Call them wit
 
 | Method | Endpoint | Purpose | Status |
 |---|---|---|---|
-| `POST` | `/charges` | Start a charge | **Confirmed** (route) |
+| `POST` | `/charges` | Start a charge | **Confirmed** |
 
 | Field | Type | Required | Notes |
 |---|---|---|---|
@@ -459,8 +535,6 @@ These exist in Monta's docs but aren't wrapped by the package yet. Call them wit
   "userId": 456
 }
 ```
-
-> The field list above comes from our own summary, not a pasted Monta page. Check it against Monta's "Start a charge" page.
 
 > **Never blindly retry a start.** If `POST /charges` fails with a 5xx, the charge may still have started. Check with `GET /charges` before trying again (see [10.7](#107-retries)).
 
@@ -480,8 +554,32 @@ These exist in Monta's docs but aren't wrapped by the package yet. Call them wit
 |---|---|---|---|
 | `GET` | `/charges` | List charges | **Confirmed** |
 | `GET` | `/charges/{chargeId}` | Retrieve one charge | **Confirmed** |
+| `DELETE` | `/charges/{chargeId}/odometer-readings/{readingId}` | Withdraw an odometer reading we recorded | **Confirmed** |
 
-### 8.4 Pagination
+You can only withdraw odometer readings with source `partner_api`, meaning ones recorded through the Partner API. Any other reading returns **403**. Withdrawing needs the `charge-odometer:delete` scope.
+
+### 8.4 Charge points and sites
+
+| Method | Endpoint | Purpose | Status |
+|---|---|---|---|
+| `DELETE` | `/charge-points/{chargePointId}` | Delete a charge point | **Confirmed** |
+| `GET` | `/charge-points/map` | Charge points / sites inside a map area | **Confirmed** |
+| `DELETE` | `/sites/{siteId}` | Delete a site. This also removes its charge points from the site. | **Confirmed** |
+
+**Map query parameters.** All are required:
+
+| Parameter | Range | Notes |
+|---|---|---|
+| `topLatitude`, `bottomLatitude` | -90 to 90 | Northern and southern edges of the map area |
+| `leftLongitude`, `rightLongitude` | -180 to 180 | Western and eastern edges of the map area |
+| `centerLatitude`, `centerLongitude` | | Centre of the map |
+| `zoom` | 1–15 | Only changes the result shape: below 14 gives clustered pins, 14 and above gives individual charge points and sites |
+| `includeBusy` | bool | Default `true` |
+| `includeAllOperators` | bool | Default `false`, which returns only our own charge points |
+
+The map area, not the zoom, decides which area is returned. This route needs the `map:read` scope.
+
+### 8.5 Pagination
 
 List routes take these query parameters:
 
@@ -490,7 +588,12 @@ List routes take these query parameters:
 | `page` | int32 | `0` | **Zero-based** |
 | `perPage` | int32 | `10` | 1 to 100 |
 
-This is **confirmed** on `GET /team-member-profiles`, which also accepts `teamId` and `name` filters. It is **assumed** to be the same on charges, charge points, price groups and team members.
+This is **confirmed** on `GET /team-member-profiles`, `GET /teams` and `GET /sites`. It is assumed to be the same on the other list routes.
+
+Useful list filters:
+- **Teams:** `type`, `operatorId`, `ids` (comma-separated), `fromUpdatedAt`, `includeDeleted`. Filter by external ID with `customFields=externalId:<value>`, because `partnerExternalId` is deprecated.
+- **Sites:** `teamId`, `name` and `city` (partial, case-insensitive), `countryId`, `partnerExternalId`, `sortByLocation` (`lat,long`, nearest first), `includeDeleted`.
+- **Team member profiles:** `teamId`, `name`.
 
 ---
 
@@ -500,7 +603,8 @@ This is **confirmed** on `GET /team-member-profiles`, which also accepts `teamId
 
 | Step | Method | Endpoint | Purpose | Status |
 |---|---|---|---|---|
-| 1 | `POST` | `/teams` | Create the team | Confirm fields |
+| 1a | `POST` | `/teams` | Create the team | Confirmed |
+| 1b | `POST` | `/sites` | Create the site | Confirmed |
 | 2 | `POST` | `/price-groups` | Create public and staff price groups | Confirmed |
 | 3 | `PUT` | `/price-groups/{id}/default` | Make the public group the default | Confirmed |
 | 4 | `PUT` | `/price-groups/{id}/apply` | `selectedSiteIds` / `selectedChargePointIds` / `teamId` | Confirmed |
@@ -514,6 +618,27 @@ This is **confirmed** on `GET /team-member-profiles`, which also accepts `teamId
 | Method | Endpoint | Purpose | Status |
 |---|---|---|---|
 | `POST` | `/auth/token` | Get an access token | Confirmed |
+
+**Teams**
+
+| Method | Endpoint | Purpose | Status |
+|---|---|---|---|
+| `GET` | `/teams` | List teams | Confirmed |
+| `GET` | `/teams/{id}` | Retrieve a team | Confirmed |
+| `POST` | `/teams` | Create a team | Confirmed |
+| `PATCH` | `/teams/{id}` | Update a team (omitted fields unchanged) | Confirmed |
+| `DELETE` | `/teams/{id}` | Delete a team | Confirmed |
+| `GET` | `/teams/{teamId}/member-spending` | Members' spend caps and usage | Confirmed |
+
+**Sites**
+
+| Method | Endpoint | Purpose | Status |
+|---|---|---|---|
+| `GET` | `/sites` | List sites | Confirmed |
+| `GET` | `/sites/{siteId}` | Retrieve a site | Confirmed |
+| `POST` | `/sites` | Create a site | Confirmed |
+| `PATCH` | `/sites/{siteId}` | Update a site | Confirmed (route) |
+| `DELETE` | `/sites/{siteId}` | Delete a site | Confirmed |
 
 **Price groups**
 
@@ -547,6 +672,11 @@ This is **confirmed** on `GET /team-member-profiles`, which also accepts `teamId
 | `POST` | `/team-members` | Create (invite) a team member | Confirmed |
 | `PATCH` | `/team-members/{id}` | Update a team member | Confirmed (route) |
 | `DELETE` | `/team-members/{id}` | Delete a team member | Confirmed |
+| `POST` | `/team-members/{id}/accept` | Approve a join request | Confirmed |
+| `POST` | `/team-members/{id}/reject` | Reject a join request or invite | Confirmed |
+| `POST` | `/team-members/{id}/resend-invite` | Resend an invite | Confirmed |
+| `POST` | `/team-members/bulk` | Bulk invite (1–50) | Confirmed |
+| `PATCH` | `/team-members/{id}/transfer-ownership` | Transfer team ownership | Confirmed |
 
 **Charges**
 
@@ -554,8 +684,9 @@ This is **confirmed** on `GET /team-member-profiles`, which also accepts `teamId
 |---|---|---|---|
 | `GET` | `/charges` | List charges | Confirmed |
 | `GET` | `/charges/{chargeId}` | Retrieve a charge | Confirmed |
-| `POST` | `/charges` | Start a charge | Confirmed (route) |
+| `POST` | `/charges` | Start a charge | Confirmed |
 | `GET` | `/charges/{id}/stop` | Stop a charge | Confirmed |
+| `DELETE` | `/charges/{chargeId}/odometer-readings/{readingId}` | Withdraw an odometer reading | Confirmed |
 
 **Charge points**
 
@@ -564,7 +695,8 @@ This is **confirmed** on `GET /team-member-profiles`, which also accepts `teamId
 | `GET` | `/charge-points` | List charge points | Confirmed |
 | `GET` | `/charge-points/{chargePointId}` | Retrieve a charge point | Confirmed |
 | `PATCH` | `/charge-points/{chargePointId}` | Update a charge point | Confirmed (route) |
-| `GET` | `/charge-points/map` | Map/search view of charge points (not wrapped by the package) | Confirm fields |
+| `DELETE` | `/charge-points/{chargePointId}` | Delete a charge point | Confirmed |
+| `GET` | `/charge-points/map` | Charge points / sites inside a map area | Confirmed |
 
 "Confirmed (route)" means the method and path are confirmed, but the request body hasn't been checked.
 
@@ -572,7 +704,7 @@ This is **confirmed** on `GET /team-member-profiles`, which also accepts `teamId
 
 ## 10. Laravel Package Usage
 
-The `laratables/monta-partner-api` package (Laravel 11, 12 and 13, PHP 8.2+) handles authentication, token caching, the base URL and the version header. It also provides typed resource classes for charges, charge points, price groups, member profiles and team members.
+The `laratables/monta-partner-api` package (Laravel 11, 12 and 13, PHP 8.2+) handles authentication, token caching, the base URL and the version header. It also provides typed resource classes for teams, sites, charges, charge points, price groups, member profiles and team members.
 
 ### 10.1 Installation and configuration
 
@@ -613,7 +745,7 @@ MONTA_HTTP_CONNECT_TIMEOUT=10
 
 ### 10.2 Resource classes
 
-Resource classes resolve from the container automatically. Type-hint them in a constructor or method. Every method returns the decoded JSON as an array.
+Resource classes resolve from the container automatically. Type-hint them in a constructor or method. Every method returns the decoded JSON as an array. When Monta replies with no body (for example a 204 from `stop`, `apply` or `delete`), you get `[]`.
 
 | Class | Method | HTTP call |
 |---|---|---|
@@ -621,9 +753,22 @@ Resource classes resolve from the container automatically. Type-hint them in a c
 | | `find($id)` | `GET /charges/{id}` |
 | | `start(array $payload)` | `POST /charges` |
 | | `stop($chargeId)` | `GET /charges/{id}/stop` |
+| | `deleteOdometerReading($chargeId, $readingId)` | `DELETE /charges/{chargeId}/odometer-readings/{readingId}` |
 | `ChargePointsResource` | `list(array $filters = [])` | `GET /charge-points` |
 | | `find($id)` | `GET /charge-points/{id}` |
 | | `update($id, array $data)` | `PATCH /charge-points/{id}` |
+| | `delete($id)` | `DELETE /charge-points/{id}` |
+| | `map(array $query)` | `GET /charge-points/map` |
+| `TeamsResource` | `list(array $filters = [])` | `GET /teams` |
+| | `find($id)` | `GET /teams/{id}` |
+| | `create(array $data)` | `POST /teams` |
+| | `update($id, array $data)` | `PATCH /teams/{id}` |
+| | `delete($id)` | `DELETE /teams/{id}` |
+| `SitesResource` | `list(array $filters = [])` | `GET /sites` |
+| | `find($id)` | `GET /sites/{id}` |
+| | `create(array $data)` | `POST /sites` |
+| | `update($id, array $data)` | `PATCH /sites/{id}` |
+| | `delete($id)` | `DELETE /sites/{id}` |
 | `PriceGroupsResource` | `list(array $filters = [])` | `GET /price-groups` |
 | | `find($id)` | `GET /price-groups/{id}` |
 | | `create(array $data)` | `POST /price-groups` |
@@ -642,12 +787,61 @@ Resource classes resolve from the container automatically. Type-hint them in a c
 | | `create(array $data)` | `POST /team-members` |
 | | `update($id, array $data)` | `PATCH /team-members/{id}` |
 | | `delete($id)` | `DELETE /team-members/{id}` |
+| | `accept($id)` | `POST /team-members/{id}/accept` |
+| | `reject($id)` | `POST /team-members/{id}/reject` |
+| | `resendInvite($id)` | `POST /team-members/{id}/resend-invite` |
+| | `bulkInvite(array $data)` | `POST /team-members/bulk` |
+| | `transferOwnership($id)` | `PATCH /team-members/{id}/transfer-ownership` |
+| | `spending($teamId)` | `GET /teams/{teamId}/member-spending` |
 
 All namespaces are `Monta\PartnerApi\Http\Resources\*`.
 
+#### Resource contracts
+
+Each resource implements small interfaces from `Monta\PartnerApi\Contracts\Resources` for the basic operations it supports. Resource-specific methods (`apply`, `setDefault`, `start`, `stop`, `accept`, `map` and so on) aren't part of any contract.
+
+| Contract | Method |
+|---|---|
+| `Listable` | `list(array $filters = []): array` |
+| `Findable` | `find(int\|string $id): array` |
+| `Creatable` | `create(array $data): array` |
+| `Updatable` | `update(int\|string $id, array $data): array` |
+| `Deletable` | `delete(int\|string $id): array` |
+| `CrudResource` | All five |
+
+| Resource | Implements |
+|---|---|
+| Teams, Sites, PriceGroups, TeamMemberProfiles, TeamMembers | `CrudResource` |
+| ChargePoints | `Listable`, `Findable`, `Updatable`, `Deletable` |
+| Charges | `Listable`, `Findable` |
+
+Type-hint a contract when code only needs one capability:
+
+```php
+use Monta\PartnerApi\Contracts\Resources\Listable;
+
+function exportAll(Listable $resource): array
+{
+    return $resource->list(['page' => 0, 'perPage' => 100]);
+}
+```
+
 ### 10.3 Generic client
 
-Any route without a resource method, such as creating a team or bulk inviting, can be called through `MontaClientInterface` or the `Monta` facade. Paths are relative to the base URL.
+Any route without a resource method can be called through `MontaClientInterface` or the `Monta` facade. The client still handles the token, version header, 401 refresh and GET retries. Paths are relative to the base URL.
+
+```php
+// Routes referenced in Monta's docs that have no resource method yet
+$profiles = $this->monta->get('/onboarding-profiles')->json();
+$settings = $this->monta->get('/operator-team-settings')->json();
+$this->monta->patch('/teams/456/operator-team', [/* see Monta's docs */]);
+
+// Illustrative only: check the exact path and body in Monta's docs first
+$webhook = $this->monta->post('/webhooks', [
+    'url'    => 'https://yourapp.com/webhooks/monta',
+    'events' => ['charge.started', 'charge.stopped'],
+])->json();
+```
 
 ```php
 use Monta\PartnerApi\Contracts\MontaClientInterface;
@@ -656,7 +850,7 @@ use Monta\PartnerApi\Facades\Monta;
 // Dependency injection (recommended)
 public function __construct(private MontaClientInterface $monta) {}
 
-$team = $this->monta->post('/teams', ['name' => 'Acme Car Park'])->json();
+$teams = $this->monta->get('/teams', ['type' => 'professional'])->json();
 
 // Facade
 $profiles = Monta::get('/team-member-profiles', ['teamId' => 123, 'perPage' => 50])->json();
@@ -681,28 +875,44 @@ $response->status();          // e.g. 200
 
 namespace App\Services;
 
-use Monta\PartnerApi\Contracts\MontaClientInterface;
 use Monta\PartnerApi\Http\Resources\PriceGroupsResource;
+use Monta\PartnerApi\Http\Resources\SitesResource;
 use Monta\PartnerApi\Http\Resources\TeamMemberProfilesResource;
 use Monta\PartnerApi\Http\Resources\TeamMembersResource;
+use Monta\PartnerApi\Http\Resources\TeamsResource;
 
 class CarParkSetupService
 {
     public function __construct(
-        private MontaClientInterface $monta,
+        private TeamsResource $teams,
+        private SitesResource $sites,
         private PriceGroupsResource $priceGroups,
         private TeamMemberProfilesResource $profiles,
         private TeamMembersResource $members,
     ) {}
 
     /**
-     * @param  int[]     $siteIds
-     * @param  string[]  $staffEmails
+     * @param  array<string, mixed>  $address  countryId, address1, city, zipCode
+     * @param  string[]              $staffEmails
      */
-    public function setUp(string $carParkName, array $siteIds, array $staffEmails): void
+    public function setUp(string $carParkName, string $contactEmail, array $address, array $staffEmails): void
     {
-        // 1. Team
-        $teamId = $this->monta->post('/teams', ['name' => $carParkName])->json('id');
+        // 1a. Team
+        $teamId = $this->teams->create([
+            'name'         => $carParkName,
+            'contactEmail' => $contactEmail,
+            'type'         => 'professional',
+            'category'     => 'parking',
+            'address'      => ['countryId' => $address['countryId']],
+        ])['id'];
+
+        // 1b. Site
+        $siteId = $this->sites->create([
+            'teamId'     => $teamId,
+            'name'       => $carParkName,
+            'visibility' => 'public',
+            'address'    => $address,
+        ])['id'];
 
         // 2. Price groups: the rate lives on the group (masterPrice)
         $public = $this->priceGroups->create([
@@ -722,9 +932,9 @@ class CarParkSetupService
         // 3. Public is the team default
         $this->priceGroups->setDefault($public['id']);
 
-        // 4. Public applies to the car park sites
+        // 4. Public applies to the car park site
         $this->priceGroups->apply($public['id'], [
-            'selectedSiteIds' => $siteIds,
+            'selectedSiteIds' => [$siteId],
         ]);
 
         // 5. Staff profile linked to the staff price group
@@ -734,7 +944,7 @@ class CarParkSetupService
             'description'                 => 'Staff charging',
             'role'                        => 'user',
             'teamWalletChargePaymentType' => 'team',
-            'canPayForChargesCountryIds'  => [1], // placeholder: see open question Q7
+            'canPayForChargesCountryIds'  => [1], // placeholder: see open question Q3
             'priceGroupId'                => $staff['id'],
         ]);
 
@@ -781,9 +991,25 @@ $this->profiles->updateMembers($oldProfileId, ['action' => 'remove', 'team_membe
 $this->profiles->updateMembers($newProfileId, ['action' => 'add',    'team_member_ids' => [301]]);
 ```
 
+Bulk invite, checking each result:
+
+```php
+$results = $this->members->bulkInvite([
+    'teamId'  => $teamId,
+    'members' => array_map(fn (string $email) => [
+        'role'                => 'user',
+        'email'               => $email,
+        'teamMemberProfileId' => $profileId,
+        'notifyUser'          => true,
+    ], $emails),
+]);
+
+// One entry per input member, in order. Failures are reported here, not thrown.
+```
+
 ### 10.7 Retries
 
-**Only GET requests are retried**, and only on 5xx responses (`monta.http.retry.times` total attempts, `monta.http.retry.sleep` ms apart). `POST`, `PATCH`, `PUT` and `DELETE` are **never** retried, because repeating one after a server error could run it twice. For example, it could start the same charge twice.
+**Only GET requests are retried** (`monta.http.retry.times` total attempts). A GET is retried on 5xx responses, on **429** and on connection errors. After a 429, the package waits for the `Retry-After` header (capped at 5 seconds). Otherwise it waits `monta.http.retry.sleep` ms. `POST`, `PATCH`, `PUT` and `DELETE` are **never** retried, because repeating one after a server error could run it twice. For example, it could start the same charge twice.
 
 If a state-changing call fails with a 5xx:
 
@@ -797,7 +1023,7 @@ If every GET attempt fails, the package throws `MontaApiException` with the fina
 
 | Exception | Thrown when | Useful methods |
 |---|---|---|
-| `MontaAuthenticationException` | Token request failed (bad credentials), or any call returned **401**. The cached token is cleared. | `getMessage()` |
+| `MontaAuthenticationException` | The token request failed (bad credentials), or a call still returned **401** after the package refreshed the token and resent it once | `getMessage()` |
 | `MontaApiException` | Any other non-2xx response | `getStatusCode()`, `getResponse()`, `getMessage()` (taken from the body's `message` or `error`) |
 
 ```php
@@ -807,7 +1033,7 @@ use Monta\PartnerApi\Exceptions\MontaAuthenticationException;
 try {
     $charge = $this->charges->start($payload);
 } catch (MontaAuthenticationException $e) {
-    // Bad credentials, or 401. The cached token is cleared, so the next call re-authenticates.
+    // Bad credentials, or still 401 after the automatic token refresh and resend.
     Log::critical('Monta auth failed', ['error' => $e->getMessage()]);
 } catch (MontaApiException $e) {
     // Any other non-2xx, e.g. 422 "Charge point offline"
@@ -860,7 +1086,7 @@ Give each car park its own price groups and apply each group to its own site. A 
 
 We still need to confirm with Monta:
 - whether each car park should be its own team, or share one team with a profile per car park
-- how a staff member on profile A is priced when charging at car park B (Q11)
+- how a staff member on profile A is priced when charging at car park B (Q1)
 
 ---
 
@@ -869,37 +1095,41 @@ We still need to confirm with Monta:
 | Topic | Note |
 |---|---|
 | **Server-to-server only** | Credentials and tokens never go to a browser or mobile app. |
-| **Rate limits** | The API is rate limited per credential. When exceeded, it returns **429**. The package does **not** retry 429s and raises `MontaApiException`, so back off before trying again. |
+| **Rate limits** | The API is rate limited per credential and returns **429** when the limit is exceeded. GETs are retried automatically, honouring `Retry-After`. Writes aren't retried: they raise `MontaApiException`, so back off before trying again. The map route uses a "Fair-Use" rate limit policy. |
 | **Idempotency** | Writes are not retried automatically. Check state before repeating a failed write (see [10.7](#107-retries)). |
-| **IDs** | Store Monta IDs (team, price groups, profiles, members, charges) against our own records. Use `partnerExternalId` on team members to link back to ours. |
+| **IDs** | Store Monta IDs (team, site, price groups, profiles, members, charges) against our own records. Use `partnerExternalId` on sites and team members, and `customFields.externalId` on teams, to link back to ours. |
 | **Invitations** | Always set `notifyUser: true` when the person should be told. Otherwise no invite is sent. |
 | **Deprecated fields** | Use `immediateAccess`, not `autoAccept`. Use `canDepositToWallet`/`canWithdrawFromWallet`, not `canManageTeamWallet`. |
+| **Destructive calls** | Deleting a site removes its charge points from the site. Transferring ownership moves all team charge points to the new owner. Confirm before calling either. |
+| **Bulk invites** | Check every entry in the response, because per-member failures aren't thrown. |
 | **Webhooks** | Monta's docs list a "Team member changed" webhook. We haven't looked at its payload yet. It may be useful for tracking invitation acceptance. |
 
 ---
 
 ## 13. Open Questions
 
-| # | Question | Ask |
-|---|---|---|
-| Q1 | Request body for `POST /teams`. | Docs |
-| Q2 | Shape of the `masterPrice` object, the `fees` field, and how currency is set on price group create. | Docs |
-| Q3 | Is `payingTeamId` required on `POST /charges`? Check the "Start a charge" page. | Docs |
-| Q4 | Which fields `PATCH /team-member-profiles/{id}` accepts. We assume they match create. | Docs |
-| Q5 | Which fields `PATCH /team-members/{id}` and `PUT /price-groups/{id}` accept. | Docs |
-| Q6 | Do `page` (zero-based) and `perPage` apply to every list route, not just team member profiles? | Docs |
-| Q7 | How to look up country IDs for `canPayForChargesCountryIds`. | Docs / Monta |
-| Q8 | Team member invite: exactly one of `email`/`userId`/`phone`, or a combination? The field notes and page summary disagree. | Monta |
-| Q9 | Does applying with `teamId` cover all team members? Is it the right way to give a whole team a rate? | Monta |
-| Q10 | Does the staff (`member`) price group also need applying to the site, or is linking it through the profile enough? | Monta |
-| Q11 | The price resolution order in [section 4](#4-expected-pricing-behaviour), including how a member-level `priceGroupId` ranks against the profile's, and staff charging at a different car park. | Monta |
-| Q12 | Exact `/auth/token` response fields (`accessToken`/`expiresIn`). | Docs |
+Every route in this document has been checked against Monta's docs. These questions are about how Monta behaves, so they need answers from Monta:
 
-**Resolved since v1.3:**
+| # | Question |
+|---|---|
+| Q1 | The price resolution order in [section 4](#4-expected-pricing-behaviour). This includes how a member-level `priceGroupId` ranks against the profile's, and how a staff member is priced when charging at a different car park. |
+| Q2 | Does the staff (`member`) price group also need applying to the site, or is linking it through the profile enough? Does applying with `teamId` cover every team member? |
+| Q3 | How do we look up country IDs for `canPayForChargesCountryIds`? The sites list refers to a countries endpoint. |
+
+**Not yet checked (low priority).** These are details to look up on Monta's docs pages when they're first needed. They don't need raising with Monta:
+- the format of `masterPrice` and `fees` on price group create, and how currency is set
+- the request bodies for `PATCH /team-member-profiles/{id}`, `PATCH /team-members/{id}`, `PATCH /sites/{siteId}` and `PUT /price-groups/{id}`
+- whether `page`/`perPage` work the same on the charges, charge points, price groups and team members lists
+- the exact `/auth/token` response field names (the package accepts both camelCase and snake_case)
+
+**Resolved:**
 - **Token endpoint:** `/auth/token` under the new base URL is correct.
-- **`POST /team-member-profiles/{id}/members` body:** it is `action` (`add`/`remove`) and `team_member_ids`.
-- **Allowed values:** `role` is `admin`/`user`/`other`. The `teamWalletChargePaymentType` values are listed in step 5.
-- **Profile update route:** it is `PATCH /team-member-profiles/{id}`.
+- **`POST /teams` and `POST /sites`:** the bodies are documented in [step 1](#step-1--create-the-team-and-site).
+- **`POST /charges`:** `payingTeamId` and `chargePointId` are required, and `userId` is optional.
+- **Inviting a member:** send exactly one of `email`, `userId` or `phone`.
+- **`POST /team-member-profiles/{id}/members`:** the body is `action` (`add`/`remove`) and `team_member_ids`.
+- **Allowed values:** `role` is `admin`/`user`/`other`. The `teamWalletChargePaymentType` values are in step 5.
+- **The remaining team member routes:** accept, reject, resend invite, bulk invite, transfer ownership and member spending are all confirmed and wrapped.
 
 ---
 
@@ -909,3 +1139,4 @@ We still need to confirm with Monta:
 |---|---|---|
 | 1.3 | 1 Dec 2026 | Aligned with the package README. |
 | 1.4 | 2 Dec 2026 | Token endpoint confirmed. Added the `/members` body (`action`, `team_member_ids`), the allowed values for `role` and `teamWalletChargePaymentType`, full field tables for profiles and invites, the member management routes, a full route reference with statuses, and the package resource reference with examples. Fixed the open-questions numbering. Corrected the note on omitting the version header. |
+| 1.5 | 2 Dec 2026 | Aligned with package v2.1.0. Added team and site creation (step 1), the full team member routes (accept, reject, resend, bulk invite, transfer ownership, spending), charge point delete and map, odometer reading withdrawal, Teams and Sites resources, resource contracts, and empty-response handling. Updated 401 handling (automatic token refresh and one resend). Cut the open questions to the three that need Monta. |

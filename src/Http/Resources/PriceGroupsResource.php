@@ -3,6 +3,7 @@
 namespace Monta\PartnerApi\Http\Resources;
 
 use Monta\PartnerApi\Contracts\MontaClientInterface;
+use Monta\PartnerApi\Contracts\Resources\CrudResource;
 
 /**
  * Resource class for the Price Groups API domain.
@@ -11,7 +12,7 @@ use Monta\PartnerApi\Contracts\MontaClientInterface;
  * (public or member) when creating it. No separate tariff step is needed.
  * Then apply the group to charge points / sites with apply().
  */
-class PriceGroupsResource
+class PriceGroupsResource implements CrudResource
 {
     public function __construct(private readonly MontaClientInterface $client) {}
 
@@ -23,7 +24,7 @@ class PriceGroupsResource
      */
     public function list(array $filters = []): array
     {
-        return $this->client->get('/price-groups', $filters)->json();
+        return $this->client->get('/price-groups', $filters)->json() ?? [];
     }
 
     /**
@@ -33,7 +34,7 @@ class PriceGroupsResource
      */
     public function find(int|string $id): array
     {
-        return $this->client->get("/price-groups/{$id}")->json();
+        return $this->client->get("/price-groups/{$id}")->json() ?? [];
     }
 
     /**
@@ -48,7 +49,7 @@ class PriceGroupsResource
      */
     public function create(array $data): array
     {
-        return $this->client->post('/price-groups', $data)->json();
+        return $this->client->post('/price-groups', $data)->json() ?? [];
     }
 
     /**
@@ -59,17 +60,17 @@ class PriceGroupsResource
      */
     public function update(int|string $id, array $data): array
     {
-        return $this->client->put("/price-groups/{$id}", $data)->json();
+        return $this->client->put("/price-groups/{$id}", $data)->json() ?? [];
     }
 
     /**
      * Delete a price group.
      *
-     * @return array<string, mixed>|null
+     * @return array<string, mixed>
      */
-    public function delete(int|string $id): ?array
+    public function delete(int|string $id): array
     {
-        return $this->client->delete("/price-groups/{$id}")->json();
+        return $this->client->delete("/price-groups/{$id}")->json() ?? [];
     }
 
     /**
@@ -82,7 +83,7 @@ class PriceGroupsResource
      */
     public function apply(int|string $id, array $data): array
     {
-        return $this->client->put("/price-groups/{$id}/apply", $data)->json();
+        return $this->client->put("/price-groups/{$id}/apply", $data)->json() ?? [];
     }
 
     /**
@@ -92,6 +93,6 @@ class PriceGroupsResource
      */
     public function setDefault(int|string $id): array
     {
-        return $this->client->put("/price-groups/{$id}/default")->json();
+        return $this->client->put("/price-groups/{$id}/default")->json() ?? [];
     }
 }

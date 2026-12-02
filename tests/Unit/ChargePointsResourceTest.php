@@ -103,4 +103,34 @@ class ChargePointsResourceTest extends TestCase
 
         $this->assertSame($payload, $result);
     }
+
+    public function test_delete_calls_delete_with_id_in_path(): void
+    {
+        $payload = ['id' => 1];
+
+        $this->client
+            ->shouldReceive('delete')
+            ->once()
+            ->with('/charge-points/7')
+            ->andReturn($this->buildResponse($payload));
+
+        $result = $this->resource->delete(7);
+
+        $this->assertSame($payload, $result);
+    }
+
+    public function test_map_calls_get_with_bounding_box_query(): void
+    {
+        $payload = ['chargePoints' => [], 'sites' => []];
+
+        $this->client
+            ->shouldReceive('get')
+            ->once()
+            ->with('/charge-points/map', ['topLatitude' => 55.7, 'rightLongitude' => 12.6, 'bottomLatitude' => 55.6, 'leftLongitude' => 12.5, 'centerLatitude' => 55.65, 'centerLongitude' => 12.55, 'zoom' => 14, 'includeBusy' => true, 'includeAllOperators' => false])
+            ->andReturn($this->buildResponse($payload));
+
+        $result = $this->resource->map(['topLatitude' => 55.7, 'rightLongitude' => 12.6, 'bottomLatitude' => 55.6, 'leftLongitude' => 12.5, 'centerLatitude' => 55.65, 'centerLongitude' => 12.55, 'zoom' => 14, 'includeBusy' => true, 'includeAllOperators' => false]);
+
+        $this->assertSame($payload, $result);
+    }
 }

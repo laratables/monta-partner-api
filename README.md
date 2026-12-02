@@ -74,7 +74,7 @@ use Monta\PartnerApi\Facades\Monta;
 $chargePoints = Monta::get('/charge-points', ['perPage' => 50])->json();
 $charge       = Monta::post('/charges', ['payingTeamId' => 10, 'chargePointId' => 123])->json();
 $updated      = Monta::patch('/charge-points/456', ['name' => 'Bay 1'])->json();
-Monta::delete('/webhooks/789');
+Monta::delete('/sites/789');
 ```
 
 ### Accessing any Monta API endpoint
@@ -92,19 +92,42 @@ $this->monta->get("/charges/{$charge['id']}/stop");
 $teams = $this->monta->get('/teams')->json();
 $team  = $this->monta->get('/teams/456')->json();
 
-// Webhooks
+// Sites
+$sites = $this->monta->get('/sites', ['teamId' => 456, 'perPage' => 50])->json();
+
+// Map view (bounding box)
+$map = $this->monta->get('/charge-points/map', [
+    'topLatitude' => 53.81, 'bottomLatitude' => 53.78,
+    'leftLongitude' => -1.57, 'rightLongitude' => -1.52,
+    'centerLatitude' => 53.795, 'centerLongitude' => -1.545,
+    'zoom' => 14, 'includeBusy' => true, 'includeAllOperators' => false,
+])->json();
+
+// Any other endpoint — same pattern. Check the path, verb and body in Monta's docs first.
+$this->monta->patch('/charge-points/456', ['name' => 'Bay 1']);
+```
+
+### Ad-hoc routes the package doesn't wrap
+
+Any Monta route can be called directly, even with no resource class for it. The
+client still handles the token, version header, 401 refresh and GET retries.
+
+```php
+// Routes referenced in Monta's docs that have no resource method yet
+$profiles = $this->monta->get('/onboarding-profiles')->json();
+$settings = $this->monta->get('/operator-team-settings')->json();
+$this->monta->patch('/teams/456/operator-team', [/* see Monta's docs */]);
+
+// Illustrative only: check the exact path and body in Monta's docs first
 $webhook = $this->monta->post('/webhooks', [
     'url'    => 'https://yourapp.com/webhooks/monta',
     'events' => ['charge.started', 'charge.stopped'],
 ])->json();
-$this->monta->delete('/webhooks/789');
-
-// Wallets
-$wallet = $this->monta->get('/wallets/123')->json();
-
-// Any other endpoint — same pattern
-$this->monta->patch('/charge-points/456', ['name' => 'Bay 1']);
+$this->monta->delete("/webhooks/{$webhook['id']}");
 ```
+
+Writes (`post`, `patch`, `put`, `delete`) are never retried automatically, so check
+the state before repeating one that failed with a 5xx.
 
 ### Working with responses
 
@@ -128,18 +151,51 @@ container automatically. Type-hint them wherever you need them:
 
 | Class | Endpoints |
 |---|---|
-| `ChargePointsResource` | `list`, `find`, `update` on `/charge-points` |
-| `ChargesResource` | `list`, `find`, `start` (`POST /charges`), `stop` (`GET /charges/{id}/stop`) |
+| `ChargePointsResource` | `list`, `find`, `update`, `delete` on `/charge-points`, `map` (`GET /charge-points/map`) |
+| `ChargesResource` | `list`, `find`, `start` (`POST /charges`), `stop` (`GET /charges/{id}/stop`), `deleteOdometerReading` |
 | `PriceGroupsResource` | `list`, `find`, `create` (`POST`), `update` (`PUT`), `delete`, `apply` (`PUT /price-groups/{id}/apply`), `setDefault` (`PUT /price-groups/{id}/default`) |
 | `TeamMemberProfilesResource` | `list`, `find`, `create`, `update` (`PATCH`), `delete`, `updateMembers` (`POST /team-member-profiles/{id}/members`, add/remove members) on `/team-member-profiles` |
-| `TeamMembersResource` | `list`, `find`, `create`, `update`, `delete` on `/team-members` |
+| `TeamsResource` | `list`, `find`, `create`, `update` (`PATCH`), `delete` on `/teams` |
+| `SitesResource` | `list`, `find`, `create`, `update` (`PATCH`), `delete` on `/sites` |
+| `TeamMembersResource` | `list`, `find`, `create`, `update`, `delete`, `accept`, `resendInvite`, `bulkInvite`, `transferOwnership`, `reject` on `/team-members`, `spending` (`GET /teams/{teamId}/member-spending`) |
+
+#### Resource contracts
+
+Each resource implements small interfaces from `Monta\PartnerApi\Contracts\Resources`
+for the basic operations it supports. Resource-specific methods (`apply`, `start`,
+`accept`, …) are not part of any contract.
+
+| Contract | Method |
+|---|---|
+| `Listable` | `list(array $filters = []): array` |
+| `Findable` | `find(int\|string $id): array` |
+| `Creatable` | `create(array $data): array` |
+| `Updatable` | `update(int\|string $id, array $data): array` |
+| `Deletable` | `delete(int\|string $id): array` |
+| `CrudResource` | all five |
+
+Teams, Sites, PriceGroups, TeamMemberProfiles and TeamMembers implement `CrudResource`.
+ChargePoints implements `Listable`, `Findable`, `Updatable` and `Deletable`. Charges
+implements `Listable` and `Findable`.
+
+Every resource method returns an array. When Monta replies with no body (e.g. a 204),
+you get `[]`.
 
 #### Example: pricing and members
 
 ```php
 use Monta\PartnerApi\Http\Resources\PriceGroupsResource;
+use Monta\PartnerApi\Http\Resources\TeamsResource;
 use Monta\PartnerApi\Http\Resources\TeamMemberProfilesResource;
 use Monta\PartnerApi\Http\Resources\TeamMembersResource;
+
+// 0. Create the team. name, contactEmail, type and address (countryId) are required.
+$team = $teams->create([
+    'name'         => 'Acme Car Park',
+    'contactEmail' => 'ops@acme.test',
+    'type'         => 'professional',
+    'address'      => ['countryId' => 1],
+]);
 
 // 1. Create a price group. The kWh rate is set on the group itself
 //    (masterPrice + type of 'public' or 'member'). No separate tariff step is needed.
@@ -204,8 +260,8 @@ use Monta\PartnerApi\Exceptions\MontaAuthenticationException;
 try {
     $result = $this->monta->post('/charges', $payload)->json();
 } catch (MontaAuthenticationException $e) {
-    // Bad credentials, or the API returned 401
-    // The cached token is automatically cleared; the next request will re-authenticate
+    // Bad credentials, or the API still returned 401 after the package
+    // refreshed the token and resent the request once
     Log::critical('Monta auth failed', ['error' => $e->getMessage()]);
 } catch (MontaApiException $e) {
     // Any other non-2xx response
@@ -222,15 +278,19 @@ try {
 
 Access tokens are cached in the Laravel cache store defined by `MONTA_CACHE_STORE`.
 They are proactively refreshed 30 seconds before expiry to avoid clock-skew issues.
-A 401 response automatically evicts the cached token so the next call re-authenticates
-transparently.
+On a 401 the package clears the cached token, fetches a new one and resends the
+request **once**. When several workers need a new token at the same moment, a cache
+lock makes sure only one fetches it and the others reuse it (on cache stores that support
+locks). This is safe for every verb, because Monta rejects a 401 before
+doing anything. If the retry is also a 401, `MontaAuthenticationException` is thrown.
 
 ---
 
 ## Retries
 
-Only `GET` requests are retried, and only on 5xx responses, using `http.retry` in the
-config. `POST`, `PATCH`, `PUT` and `DELETE` are never retried automatically.
+Only `GET` requests are retried, using `http.retry` in the config. A GET is retried on
+5xx responses, on 429 (waiting for `Retry-After`, capped at 5 seconds) and on connection
+errors. `POST`, `PATCH`, `PUT` and `DELETE` are never retried automatically.
 Retrying a `POST /charges` after a server error could otherwise start the same
 charge twice.
 
@@ -277,7 +337,8 @@ Http::fake([
 ```
 src/
 ├── Contracts/
-│   └── MontaClientInterface.php      Type-hint this in your code
+│   ├── MontaClientInterface.php      Type-hint this in your code
+│   └── Resources/                    Listable, Findable, Creatable, Updatable, Deletable, CrudResource
 ├── Exceptions/
 │   ├── MontaApiException.php         Non-2xx API responses
 │   └── MontaAuthenticationException.php  Auth / token failures
@@ -289,8 +350,10 @@ src/
 │       ├── ChargePointsResource.php
 │       ├── ChargesResource.php
 │       ├── PriceGroupsResource.php
+│       ├── SitesResource.php
 │       ├── TeamMemberProfilesResource.php
-│       └── TeamMembersResource.php
+│       ├── TeamMembersResource.php
+│       └── TeamsResource.php
 ├── Support/
 │   └── MontaToken.php                Token value object with expiry
 └── MontaServiceProvider.php          Auto-discovered service provider
@@ -305,7 +368,8 @@ tests/
 │   ├── ExceptionsTest.php            Exception message / code derivation
 │   ├── MontaClientAuthTest.php       Token fetch, caching, refresh
 │   ├── MontaClientHttpTest.php       HTTP verbs, headers, error handling
-│   └── *ResourceTest.php             Resource method → client delegation
+│   ├── *ResourceTest.php             Resource method → client delegation
+│   └── ResourceContractsTest.php     Contracts per resource, empty-body handling
 └── Feature/
     ├── AuthenticationFlowTest.php    Full auth + API call flows
     └── ServiceProviderTest.php       DI bindings, singleton, facade, config

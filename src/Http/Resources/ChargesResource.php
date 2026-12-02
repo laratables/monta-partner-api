@@ -3,11 +3,13 @@
 namespace Monta\PartnerApi\Http\Resources;
 
 use Monta\PartnerApi\Contracts\MontaClientInterface;
+use Monta\PartnerApi\Contracts\Resources\Findable;
+use Monta\PartnerApi\Contracts\Resources\Listable;
 
 /**
  * Resource class for the Charges API domain.
  */
-class ChargesResource
+class ChargesResource implements Listable, Findable
 {
     public function __construct(private readonly MontaClientInterface $client) {}
 
@@ -19,7 +21,7 @@ class ChargesResource
      */
     public function list(array $filters = []): array
     {
-        return $this->client->get('/charges', $filters)->json();
+        return $this->client->get('/charges', $filters)->json() ?? [];
     }
 
     /**
@@ -29,7 +31,7 @@ class ChargesResource
      */
     public function find(int|string $id): array
     {
-        return $this->client->get("/charges/{$id}")->json();
+        return $this->client->get("/charges/{$id}")->json() ?? [];
     }
 
     /**
@@ -44,7 +46,7 @@ class ChargesResource
      */
     public function start(array $payload): array
     {
-        return $this->client->post('/charges', $payload)->json();
+        return $this->client->post('/charges', $payload)->json() ?? [];
     }
 
     /**
@@ -54,6 +56,18 @@ class ChargesResource
      */
     public function stop(int|string $chargeId): array
     {
-        return $this->client->get("/charges/{$chargeId}/stop")->json();
+        return $this->client->get("/charges/{$chargeId}/stop")->json() ?? [];
+    }
+
+    /**
+     * Withdraw an odometer reading recorded against a charge. Requires the
+     * charge-odometer:delete scope. Only readings with source partner_api can be
+     * withdrawn; any other source is rejected with a 403.
+     *
+     * @return array<string, mixed>
+     */
+    public function deleteOdometerReading(int|string $chargeId, int|string $readingId): array
+    {
+        return $this->client->delete("/charges/{$chargeId}/odometer-readings/{$readingId}")->json() ?? [];
     }
 }

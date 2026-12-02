@@ -93,4 +93,19 @@ class ChargesResourceTest extends TestCase
 
         $this->assertSame($payload, $result);
     }
+
+    public function test_delete_odometer_reading_calls_delete_with_both_ids(): void
+    {
+        $payload = ['id' => 1];
+
+        $this->client
+            ->shouldReceive('delete')
+            ->once()
+            ->with('/charges/9/odometer-readings/3')
+            ->andReturn($this->buildResponse($payload));
+
+        $result = $this->resource->deleteOdometerReading(9, 3);
+
+        $this->assertSame($payload, $result);
+    }
 }

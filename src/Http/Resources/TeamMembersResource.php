@@ -3,6 +3,7 @@
 namespace Monta\PartnerApi\Http\Resources;
 
 use Monta\PartnerApi\Contracts\MontaClientInterface;
+use Monta\PartnerApi\Contracts\Resources\CrudResource;
 
 /**
  * Resource class for the Team Members API domain.
@@ -10,7 +11,7 @@ use Monta\PartnerApi\Contracts\MontaClientInterface;
  * Members can be invited by email or phone directly — there's no need to
  * create the user first. Public drivers don't need adding to a team at all.
  */
-class TeamMembersResource
+class TeamMembersResource implements CrudResource
 {
     public function __construct(private readonly MontaClientInterface $client) {}
 
@@ -22,7 +23,7 @@ class TeamMembersResource
      */
     public function list(array $filters = []): array
     {
-        return $this->client->get('/team-members', $filters)->json();
+        return $this->client->get('/team-members', $filters)->json() ?? [];
     }
 
     /**
@@ -32,7 +33,7 @@ class TeamMembersResource
      */
     public function find(int|string $id): array
     {
-        return $this->client->get("/team-members/{$id}")->json();
+        return $this->client->get("/team-members/{$id}")->json() ?? [];
     }
 
     /**
@@ -53,7 +54,7 @@ class TeamMembersResource
      */
     public function create(array $data): array
     {
-        return $this->client->post('/team-members', $data)->json();
+        return $this->client->post('/team-members', $data)->json() ?? [];
     }
 
     /**
@@ -64,16 +65,84 @@ class TeamMembersResource
      */
     public function update(int|string $id, array $data): array
     {
-        return $this->client->patch("/team-members/{$id}", $data)->json();
+        return $this->client->patch("/team-members/{$id}", $data)->json() ?? [];
     }
 
     /**
      * Delete a team member.
      *
-     * @return array<string, mixed>|null
+     * @return array<string, mixed>
      */
-    public function delete(int|string $id): ?array
+    public function delete(int|string $id): array
     {
-        return $this->client->delete("/team-members/{$id}")->json();
+        return $this->client->delete("/team-members/{$id}")->json() ?? [];
+    }
+
+    /**
+     * Approve a team member who requested to join the team.
+     *
+     * @return array<string, mixed>
+     */
+    public function accept(int|string $id): array
+    {
+        return $this->client->post("/team-members/{$id}/accept")->json() ?? [];
+    }
+
+    /**
+     * Resend an invite to a team member and reset its expiry date.
+     *
+     * @return array<string, mixed>
+     */
+    public function resendInvite(int|string $id): array
+    {
+        return $this->client->post("/team-members/{$id}/resend-invite")->json() ?? [];
+    }
+
+    /**
+     * Invite up to 50 members to the same team in one request.
+     *
+     * Body: teamId, plus members (1-50 items), each taking the same fields as create().
+     * Each member is processed independently and the response lists every input's
+     * outcome in order. A failed member does not throw, so check each entry.
+     *
+     * @param  array<string, mixed> $data  e.g. ['teamId' => 123, 'members' => [['role' => 'user', 'email' => 'a@example.com']]]
+     * @return array<int|string, mixed>
+     */
+    public function bulkInvite(array $data): array
+    {
+        return $this->client->post('/team-members/bulk', $data)->json() ?? [];
+    }
+
+    /**
+     * Transfer team ownership to this member. The team owner and all team charge
+     * points are reassigned to them, and they are promoted to admin.
+     *
+     * @return array<string, mixed>
+     */
+    public function transferOwnership(int|string $id): array
+    {
+        return $this->client->patch("/team-members/{$id}/transfer-ownership")->json() ?? [];
+    }
+
+    /**
+     * Reject a team member who requested to join the team or was invited.
+     *
+     * @return array<string, mixed>
+     */
+    public function reject(int|string $id): array
+    {
+        return $this->client->post("/team-members/{$id}/reject")->json() ?? [];
+    }
+
+    /**
+     * List a team's accepted members with each spend cap governing them (applied to
+     * the member or their member group) and what they have used and have left this
+     * period. Limits on the whole team, a charge key or a vehicle are not included.
+     *
+     * @return array<int|string, mixed>
+     */
+    public function spending(int|string $teamId): array
+    {
+        return $this->client->get("/teams/{$teamId}/member-spending")->json() ?? [];
     }
 }

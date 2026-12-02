@@ -3,11 +3,12 @@
 namespace Monta\PartnerApi\Http\Resources;
 
 use Monta\PartnerApi\Contracts\MontaClientInterface;
+use Monta\PartnerApi\Contracts\Resources\CrudResource;
 
 /**
  * Resource class for the Team Member Profiles API domain.
  */
-class TeamMemberProfilesResource
+class TeamMemberProfilesResource implements CrudResource
 {
     public function __construct(private readonly MontaClientInterface $client) {}
 
@@ -19,7 +20,7 @@ class TeamMemberProfilesResource
      */
     public function list(array $filters = []): array
     {
-        return $this->client->get('/team-member-profiles', $filters)->json();
+        return $this->client->get('/team-member-profiles', $filters)->json() ?? [];
     }
 
     /**
@@ -29,7 +30,7 @@ class TeamMemberProfilesResource
      */
     public function find(int|string $id): array
     {
-        return $this->client->get("/team-member-profiles/{$id}")->json();
+        return $this->client->get("/team-member-profiles/{$id}")->json() ?? [];
     }
 
     /**
@@ -46,7 +47,7 @@ class TeamMemberProfilesResource
      */
     public function create(array $data): array
     {
-        return $this->client->post('/team-member-profiles', $data)->json();
+        return $this->client->post('/team-member-profiles', $data)->json() ?? [];
     }
 
     /**
@@ -62,17 +63,17 @@ class TeamMemberProfilesResource
      */
     public function update(int|string $id, array $data): array
     {
-        return $this->client->patch("/team-member-profiles/{$id}", $data)->json();
+        return $this->client->patch("/team-member-profiles/{$id}", $data)->json() ?? [];
     }
 
     /**
      * Delete a team member profile.
      *
-     * @return array<string, mixed>|null
+     * @return array<string, mixed>
      */
-    public function delete(int|string $id): ?array
+    public function delete(int|string $id): array
     {
-        return $this->client->delete("/team-member-profiles/{$id}")->json();
+        return $this->client->delete("/team-member-profiles/{$id}")->json() ?? [];
     }
 
     /**
@@ -83,6 +84,6 @@ class TeamMemberProfilesResource
      */
     public function updateMembers(int|string $id, array $data): array
     {
-        return $this->client->post("/team-member-profiles/{$id}/members", $data)->json();
+        return $this->client->post("/team-member-profiles/{$id}/members", $data)->json() ?? [];
     }
 }

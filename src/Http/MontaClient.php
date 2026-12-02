@@ -3,6 +3,9 @@
 namespace Monta\PartnerApi\Http;
 
 use Illuminate\Cache\Repository as Cache;
+use Illuminate\Contracts\Cache\LockProvider;
+use Illuminate\Contracts\Cache\LockTimeoutException;
+use Illuminate\Http\Client\ConnectionException;
 use Illuminate\Http\Client\PendingRequest;
 use Illuminate\Http\Client\RequestException;
 use Illuminate\Http\Client\Response;
@@ -48,37 +51,27 @@ class MontaClient implements MontaClientInterface
 
     public function get(string $endpoint, array $query = []): Response
     {
-        return $this->handleResponse(
-            $this->authorizedRequest(retry: true)->get($this->url($endpoint), $query)
-        );
+        return $this->send(fn (PendingRequest $r) => $r->get($this->url($endpoint), $query), retry: true);
     }
 
     public function post(string $endpoint, array $data = []): Response
     {
-        return $this->handleResponse(
-            $this->authorizedRequest()->post($this->url($endpoint), $data)
-        );
+        return $this->send(fn (PendingRequest $r) => $r->post($this->url($endpoint), $data));
     }
 
     public function patch(string $endpoint, array $data = []): Response
     {
-        return $this->handleResponse(
-            $this->authorizedRequest()->patch($this->url($endpoint), $data)
-        );
+        return $this->send(fn (PendingRequest $r) => $r->patch($this->url($endpoint), $data));
     }
 
     public function put(string $endpoint, array $data = []): Response
     {
-        return $this->handleResponse(
-            $this->authorizedRequest()->put($this->url($endpoint), $data)
-        );
+        return $this->send(fn (PendingRequest $r) => $r->put($this->url($endpoint), $data));
     }
 
     public function delete(string $endpoint, array $data = []): Response
     {
-        return $this->handleResponse(
-            $this->authorizedRequest()->delete($this->url($endpoint), $data)
-        );
+        return $this->send(fn (PendingRequest $r) => $r->delete($this->url($endpoint), $data));
     }
 
     // -------------------------------------------------------------------------
@@ -87,14 +80,33 @@ class MontaClient implements MontaClientInterface
 
     public function getAccessToken(): string
     {
+        if ($token = $this->cachedToken()) {
+            return $token;
+        }
+
+        if (! $this->cache->getStore() instanceof LockProvider) {
+            return $this->refreshToken();
+        }
+
+        // Only one worker fetches a new token; the others wait, then reuse it.
+        try {
+            return $this->cache->lock($this->cacheKey . ':lock', 10)->block(
+                5,
+                fn () => $this->cachedToken() ?? $this->refreshToken(),
+            );
+        } catch (LockTimeoutException) {
+            return $this->cachedToken() ?? $this->refreshToken();
+        }
+    }
+
+    private function cachedToken(): ?string
+    {
         /** @var MontaToken|null $cached */
         $cached = $this->cache->get($this->cacheKey);
 
-        if ($cached instanceof MontaToken && ! $cached->isExpired($this->ttlBuffer)) {
-            return $cached->accessToken;
-        }
-
-        return $this->refreshToken();
+        return $cached instanceof MontaToken && ! $cached->isExpired($this->ttlBuffer)
+            ? $cached->accessToken
+            : null;
     }
 
     public function refreshToken(): string
@@ -129,6 +141,26 @@ class MontaClient implements MontaClientInterface
     // -------------------------------------------------------------------------
 
     /**
+     * Send a request. On a 401 the token is refreshed and the request is sent
+     * once more — safe for every verb, as a 401 is rejected before processing.
+     *
+     * @param  callable(PendingRequest): Response $send
+     */
+    private function send(callable $send, bool $retry = false): Response
+    {
+        $response = $send($this->authorizedRequest($retry));
+
+        if ($response->status() === 401) {
+            $this->cache->forget($this->cacheKey);
+            $this->refreshToken();
+
+            $response = $send($this->authorizedRequest($retry));
+        }
+
+        return $this->handleResponse($response);
+    }
+
+    /**
      * Only safe (idempotent) requests should be retried — retrying a POST after
      * a server error could, for example, start the same charge twice.
      */
@@ -147,10 +179,29 @@ class MontaClient implements MontaClientInterface
 
         return $request->retry(
             $this->retryTimes,
-            $this->retrySleep,
-            fn (\Exception $e) => $e instanceof RequestException && $e->response->status() >= 500,
+            fn (int $attempt, mixed $e) => $this->retryDelay($e),
+            fn (\Throwable $e) => $e instanceof ConnectionException
+                || ($e instanceof RequestException
+                    && ($e->response->status() >= 500 || $e->response->status() === 429)),
             throw: false,
         );
+    }
+
+    /**
+     * Milliseconds to wait before the next GET attempt. A 429 honours Retry-After
+     * (in seconds, capped at 5s); everything else uses the configured sleep.
+     */
+    private function retryDelay(mixed $e): int
+    {
+        if ($e instanceof RequestException && $e->response->status() === 429) {
+            $retryAfter = $e->response->header('Retry-After');
+
+            if (is_numeric($retryAfter)) {
+                return (int) min(5000, max(0, (float) $retryAfter * 1000));
+            }
+        }
+
+        return $this->retrySleep;
     }
 
     private function url(string $endpoint): string
@@ -164,7 +215,7 @@ class MontaClient implements MontaClientInterface
             if ($response->status() === 401) {
                 $this->cache->forget($this->cacheKey);
                 throw new MontaAuthenticationException(
-                    'Monta API returned 401. Cached token has been cleared — retry the request.'
+                    'Monta API returned 401 again after refreshing the token. Check the credentials and their scopes.'
                 );
             }
 

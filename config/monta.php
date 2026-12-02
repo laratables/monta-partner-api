@@ -47,9 +47,9 @@ return [
     | HTTP Client Options
     |--------------------------------------------------------------------------
     |
-    | Retries apply to GET requests only, and only on 5xx responses. Writes
-    | (POST/PATCH/PUT/DELETE) are never retried, so a server error can't
-    | cause the same charge to be started twice.
+    | Retries apply to GET requests only: on 5xx, 429 (honouring Retry-After,
+    | capped at 5s) and connection errors. Writes (POST/PATCH/PUT/DELETE) are
+    | never retried, so a server error can't start the same charge twice.
     |
     */
 

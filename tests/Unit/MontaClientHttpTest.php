@@ -2,6 +2,7 @@
 
 namespace Monta\PartnerApi\Tests\Unit;
 
+use Illuminate\Http\Client\ConnectionException;
 use Illuminate\Support\Facades\Http;
 use Monta\PartnerApi\Exceptions\MontaApiException;
 use Monta\PartnerApi\Exceptions\MontaAuthenticationException;
@@ -264,5 +265,110 @@ class MontaClientHttpTest extends TestCase
         }
 
         Http::assertSentCount(1);
+    }
+
+    public function test_get_is_retried_on_429(): void
+    {
+        config()->set('monta.http.retry.times', 3);
+        $client = $this->makeAuthenticatedClient();
+
+        Http::fake(['*' => Http::sequence()
+            ->push(['message' => 'Too Many Requests'], 429, ['Retry-After' => '0'])
+            ->push(['data' => []], 200),
+        ]);
+
+        $this->assertTrue($client->get('/charge-points')->successful());
+        Http::assertSentCount(2);
+    }
+
+    public function test_post_is_not_retried_on_429(): void
+    {
+        config()->set('monta.http.retry.times', 3);
+        $client = $this->makeAuthenticatedClient();
+
+        Http::fake(['*' => Http::response(['message' => 'Too Many Requests'], 429)]);
+
+        try {
+            $client->post('/charges', ['payingTeamId' => 10, 'chargePointId' => 123]);
+            $this->fail('Expected MontaApiException');
+        } catch (MontaApiException $e) {
+            $this->assertSame(429, $e->getStatusCode());
+        }
+
+        Http::assertSentCount(1);
+    }
+
+    public function test_get_is_retried_after_a_connection_error(): void
+    {
+        config()->set('monta.http.retry.times', 3);
+        $client = $this->makeAuthenticatedClient();
+
+        $attempts = 0;
+        Http::fake(['*' => function () use (&$attempts) {
+            if (++$attempts === 1) {
+                throw new ConnectionException('Connection timed out');
+            }
+
+            return Http::response(['data' => []], 200);
+        }]);
+
+        $this->assertTrue($client->get('/charge-points')->successful());
+        $this->assertSame(2, $attempts);
+    }
+
+    // -------------------------------------------------------------------------
+    // 401 recovery
+    // -------------------------------------------------------------------------
+
+    public function test_401_refreshes_the_token_and_resends_once(): void
+    {
+        $client = $this->makeAuthenticatedClient();
+
+        Http::fake([
+            'https://partner-api.monta.com/api/v1/auth/token'     => Http::response($this->tokenPayload('fresh-token'), 200),
+            'https://partner-api.monta.com/api/v1/charge-points*' => Http::sequence()
+                ->push(['message' => 'Unauthorized'], 401)
+                ->push(['data' => []], 200),
+        ]);
+
+        $response = $client->get('/charge-points');
+
+        $this->assertTrue($response->successful());
+        Http::assertSent(fn ($r) => str_ends_with($r->url(), '/auth/token'));
+        Http::assertSentCount(3); // 401, token refresh, retry
+    }
+
+    public function test_post_is_resent_once_after_401(): void
+    {
+        $client = $this->makeAuthenticatedClient();
+
+        Http::fake([
+            'https://partner-api.monta.com/api/v1/auth/token' => Http::response($this->tokenPayload('fresh-token'), 200),
+            'https://partner-api.monta.com/api/v1/charges'    => Http::sequence()
+                ->push(['message' => 'Unauthorized'], 401)
+                ->push(['id' => 42], 201),
+        ]);
+
+        $response = $client->post('/charges', ['payingTeamId' => 10, 'chargePointId' => 123]);
+
+        $this->assertSame(42, $response->json('id'));
+        Http::assertSentCount(3);
+    }
+
+    public function test_second_401_throws_without_further_retries(): void
+    {
+        $client = $this->makeAuthenticatedClient();
+
+        Http::fake([
+            'https://partner-api.monta.com/api/v1/auth/token'     => Http::response($this->tokenPayload(), 200),
+            'https://partner-api.monta.com/api/v1/charge-points*' => Http::response(['message' => 'Unauthorized'], 401),
+        ]);
+
+        try {
+            $client->get('/charge-points');
+            $this->fail('Expected MontaAuthenticationException');
+        } catch (MontaAuthenticationException) {
+            Http::assertSentCount(3); // 401, token refresh, one retry — no loop
+        }
     }
 }

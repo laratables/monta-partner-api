@@ -3,6 +3,8 @@
 namespace Monta\PartnerApi\Tests\Unit;
 
 use Carbon\Carbon;
+use Illuminate\Cache\Repository;
+use Illuminate\Contracts\Cache\Store;
 use Illuminate\Support\Facades\Http;
 use Monta\PartnerApi\Exceptions\MontaAuthenticationException;
 use Monta\PartnerApi\Http\MontaClient;
@@ -149,5 +151,38 @@ class MontaClientAuthTest extends TestCase
         $this->expectException(MontaAuthenticationException::class);
 
         $this->makeClient()->refreshToken();
+    }
+
+    // -------------------------------------------------------------------------
+    // Token fetch lock
+    // -------------------------------------------------------------------------
+
+    public function test_token_fetch_lock_is_released_afterwards(): void
+    {
+        Http::fake([
+            'https://partner-api.monta.com/api/v1/auth/token' => Http::response($this->tokenPayload(), 200),
+        ]);
+
+        $this->makeClient()->getAccessToken();
+
+        $lock = app('cache')->store('array')->lock('monta_access_token:lock', 10);
+        $this->assertTrue($lock->get(), 'Lock should be free after the token is fetched');
+        $lock->release();
+    }
+
+    public function test_falls_back_to_unlocked_fetch_when_store_has_no_locks(): void
+    {
+        Http::fake([
+            'https://partner-api.monta.com/api/v1/auth/token' => Http::response($this->tokenPayload('no-lock-token'), 200),
+        ]);
+
+        // A store that does not implement LockProvider
+        $store = \Mockery::mock(Store::class);
+        $store->shouldReceive('get')->andReturn(null);
+        $store->shouldReceive('put')->once()->andReturn(true);
+
+        $client = new MontaClient(cache: new Repository($store), config: config('monta'));
+
+        $this->assertSame('no-lock-token', $client->getAccessToken());
     }
 }

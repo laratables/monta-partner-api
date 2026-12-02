@@ -108,4 +108,94 @@ class TeamMembersResourceTest extends TestCase
 
         $this->assertSame($payload, $result);
     }
+
+    public function test_accept_posts_to_accept_endpoint(): void
+    {
+        $payload = ['id' => 1];
+
+        $this->client
+            ->shouldReceive('post')
+            ->once()
+            ->with('/team-members/5/accept')
+            ->andReturn($this->buildResponse($payload));
+
+        $result = $this->resource->accept(5);
+
+        $this->assertSame($payload, $result);
+    }
+
+    public function test_resend_invite_posts_to_resend_invite_endpoint(): void
+    {
+        $payload = ['id' => 1];
+
+        $this->client
+            ->shouldReceive('post')
+            ->once()
+            ->with('/team-members/5/resend-invite')
+            ->andReturn($this->buildResponse($payload));
+
+        $result = $this->resource->resendInvite(5);
+
+        $this->assertSame($payload, $result);
+    }
+
+    public function test_bulk_invite_posts_members_to_bulk_endpoint(): void
+    {
+        $payload = [['id' => 1], ['error' => 'Invalid phone']];
+
+        $this->client
+            ->shouldReceive('post')
+            ->once()
+            ->with('/team-members/bulk', ['teamId' => 123, 'members' => [['role' => 'user', 'email' => 'a@example.com'], ['role' => 'user', 'phone' => '+447700900123']]])
+            ->andReturn($this->buildResponse($payload));
+
+        $result = $this->resource->bulkInvite(['teamId' => 123, 'members' => [['role' => 'user', 'email' => 'a@example.com'], ['role' => 'user', 'phone' => '+447700900123']]]);
+
+        $this->assertSame($payload, $result);
+    }
+
+    public function test_transfer_ownership_patches_transfer_endpoint(): void
+    {
+        $payload = ['id' => 1];
+
+        $this->client
+            ->shouldReceive('patch')
+            ->once()
+            ->with('/team-members/5/transfer-ownership')
+            ->andReturn($this->buildResponse($payload));
+
+        $result = $this->resource->transferOwnership(5);
+
+        $this->assertSame($payload, $result);
+    }
+
+    public function test_reject_posts_to_reject_endpoint(): void
+    {
+        $payload = ['id' => 1];
+
+        $this->client
+            ->shouldReceive('post')
+            ->once()
+            ->with('/team-members/5/reject')
+            ->andReturn($this->buildResponse($payload));
+
+        $result = $this->resource->reject(5);
+
+        $this->assertSame($payload, $result);
+    }
+
+    public function test_spending_calls_get_on_team_member_spending(): void
+    {
+        $payload = [['teamMemberId' => 1, 'limits' => []]];
+
+        $this->client
+            ->shouldReceive('get')
+            ->once()
+            ->with('/teams/123/member-spending')
+            ->andReturn($this->buildResponse($payload));
+
+        $result = $this->resource->spending(123);
+
+        $this->assertSame($payload, $result);
+    }
 }
