@@ -7,6 +7,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [2.1.1] - 2026-12-02
+
+### Changed
+- `ChargesResource::start()` documents the optional `priceGroupId`, which forces a price group for that charging session
+- Technical documentation v1.6: pricing behaviour confirmed by Monta. Members pay their member price on the team's own charge points, everyone else pays the public price, and default price groups are applied in advance to new charge points and members rather than used as a fallback
+
 ## [2.1.0] - 2026-12-02
 
 ### Added

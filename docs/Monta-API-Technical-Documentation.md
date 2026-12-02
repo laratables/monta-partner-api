@@ -4,7 +4,7 @@
 
 | Item | Detail |
 |---|---|
-| **Version** | 1.5 (aligned with `laratables/monta-partner-api` v2.1.0) |
+| **Version** | 1.6 (aligned with `laratables/monta-partner-api` v2.1.1) |
 | **Date** | 2 December 2026 |
 | **Audience** | Internal technical staff only |
 | **API version** | v1 |
@@ -18,7 +18,7 @@
 1. [Overview](#1-overview)
 2. [Authentication](#2-authentication)
 3. [Key Concepts](#3-key-concepts)
-4. [Expected Pricing Behaviour](#4-expected-pricing-behaviour)
+4. [Pricing Behaviour](#4-pricing-behaviour)
 5. [Use Case: Public vs Staff Tariffs](#5-use-case-public-vs-staff-tariffs)
 6. [Step-by-Step Setup Flow](#6-step-by-step-setup-flow)
 7. [Managing Members After Setup](#7-managing-members-after-setup)
@@ -142,8 +142,8 @@ Scopes we need:
 | **Charge Point** | A physical charging unit. Belongs to a team and can be grouped into a site. |
 | **Site** | A physical location, such as a car park. A price group can be applied to a whole site. |
 | **Price Group** | Monta's tariff. The kWh rate is set on the price group itself (`masterPrice`) and its `type` is `public` or `member`. There is **no separate tariff step**. |
-| **Default Price Group** | The team's fallback price group, set with `PUT /price-groups/{id}/default`. |
-| **Team Member Profile** | Monta's "member group". A template of settings (role, permissions, wallet rules and an optional `priceGroupId`) that applies to every member on the profile. If no `priceGroupId` is given, the team's default price group applies. |
+| **Default Price Group** | Set with `PUT /price-groups/{id}/default`. It is applied **in advance**, not as a fallback when a charge starts. The default public group goes on new charge points added to the team, and the default member group goes to new members when they join. |
+| **Team Member Profile** | Monta's "member group". A template of settings (role, permissions, wallet rules and an optional `priceGroupId`) that applies to every member on the profile. If no `priceGroupId` is given, members get the team's default member price group. |
 | **Team Member** | A person invited into a team by email, user ID **or** phone, with a `role` and an optional `teamMemberProfileId`. |
 | **Public driver** | Anyone charging who is not a team member. Public drivers do **not** need adding to the team. |
 | **Charge** | A single charging session, started and stopped by its charge ID. |
@@ -162,17 +162,21 @@ Team
 
 ---
 
-## 4. Expected Pricing Behaviour
+## 4. Pricing Behaviour
 
-> **To be confirmed with Monta.** The order below is our working understanding. Monta has **not** confirmed it. Treat it as a design assumption until they do (see [section 13](#13-open-questions), Q1).
+> **Confirmed by Monta.**
 
-| Order | Expected rule |
-|---|---|
-| 1 | A team member on a member profile pays the price group linked to that profile (staff rate). |
-| 2 | Otherwise, the public price group applied to the charge point or site is used (public rate). |
-| 3 | Otherwise, the team's default price group applies. |
+| Rule | Who | Price paid |
+|---|---|---|
+| 1 | **Team members** | Their member price: the price group on their membership, set either directly (`priceGroupId` on the member) or through their member profile (e.g. Staff). This applies **even when the charge point is public**, but **only on that team's own charge points**. |
+| 2 | **Everyone else** | The public price group applied to the charge point or its site. |
+| 3 | **Defaults** | Applied **in advance**, not as a fallback when a charge starts. The default public group is applied automatically to **new charge points** added to the team. The default member group is given automatically to **new members** when they join. |
 
-Team members can also have a `priceGroupId` set directly on their own record (see [step 6](#step-6--invite-staff-into-the-team)). We don't yet know how a member-level price group ranks against a profile-level one.
+What this means in practice:
+
+- **Every charge point must have a public price group applied.** Applying it at site level (step 4) covers every charge point on the site. Also set it as the default (step 3) so that charge points added later get it automatically.
+- **Don't add public drivers to the team.** Anyone added to the team without a profile or price group gets the team's **default member** price group, not the public rate.
+- **Forcing a price for one session.** When starting a charge through the API (`POST /charges`), pass `priceGroupId` to use a specific price group for that session (see [8.1](#81-start-a-charge)).
 
 ---
 
@@ -306,6 +310,8 @@ PUT /price-groups/789/default
 
 No request body.
 
+The default is applied **in advance**: charge points added to the team **later** automatically get this public price group. It doesn't change existing charge points, so step 4 is still needed for those. The default member price group works the same way for new members (see [section 4](#4-pricing-behaviour)).
+
 ### Step 4 — Apply the public group to the site or charge points
 
 | Method | Endpoint | Purpose | Status |
@@ -329,7 +335,7 @@ No request body.
 { "teamId": 123 }
 ```
 
-> **Site vs team.** For a car park, applying to the site is simpler. Applying with `teamId` appears to cover **all** of the team's members, so don't use it for a staff-only rate. Link the staff rate through the profile in step 5 instead. This is our reading of the docs and still needs confirming (Q2).
+> **Apply the public group at site level.** That covers every charge point on the site. The staff (`member`) price group does **not** need applying to the site, because staff get it through their member profile (step 5), and member prices apply on all of the team's own charge points.
 
 ### Step 5 — Create the Staff member profile
 
@@ -395,7 +401,7 @@ No request body.
 
 Keep the returned `id`. In the examples below it is `202`.
 
-> We don't yet know how to look up country IDs (Q3 in [section 13](#13-open-questions)). `[1]` is a placeholder.
+> We don't yet know how to look up country IDs (Q1 in [section 13](#13-open-questions)). `[1]` is a placeholder.
 
 ### Step 6 — Invite staff into the team
 
@@ -440,6 +446,8 @@ It also accepts the same permission, wallet, price-cap and reimbursement fields 
 ```
 
 If a person doesn't have a Monta account yet, they're created with a null `userId`. When `immediateAccess` is `true`, the access is granted when they register.
+
+> **Always set a profile or price group.** A member invited without `teamMemberProfileId` or `priceGroupId` gets the team's **default member** price group, not the public rate.
 
 > **Public drivers.** Do nothing. Public drivers are not added to the team, and they pay the public price group applied to the charge point or site.
 
@@ -527,12 +535,14 @@ Monta's docs also list a "Team member changed" webhook.
 | `payingTeamId` | int64 | **Yes** | The team paying for the charge |
 | `chargePointId` | int64 | **Yes** | The charge point to start on |
 | `userId` | int64 \| null | No | The driver the charge is for |
+| `priceGroupId` | int64 | No | Forces this price group for the session, overriding the normal [pricing rules](#4-pricing-behaviour) |
 
 ```json
 {
   "payingTeamId": 10,
   "chargePointId": 123,
-  "userId": 456
+  "userId": 456,
+  "priceGroupId": 790
 }
 ```
 
@@ -944,7 +954,7 @@ class CarParkSetupService
             'description'                 => 'Staff charging',
             'role'                        => 'user',
             'teamWalletChargePaymentType' => 'team',
-            'canPayForChargesCountryIds'  => [1], // placeholder: see open question Q3
+            'canPayForChargesCountryIds'  => [1], // placeholder: see open question Q1
             'priceGroupId'                => $staff['id'],
         ]);
 
@@ -1077,16 +1087,19 @@ Run the package's own test suite with `composer test`.
 
 ## 11. Multiple Car Parks
 
-Give each car park its own price groups and apply each group to its own site. A driver is charged the rate of the site they plug in at.
+Give each car park its own public price group and apply it to that car park's site. Public drivers pay the rate of the site they plug in at.
+
+Member prices work differently. A member's price applies on **all of the team's own charge points**, whichever site they're on (see [section 4](#4-pricing-behaviour), rule 1). So:
+
+- **One team for both car parks:** a staff member pays their profile's rate at both car parks. Profiles A and B can't give different staff rates per site.
+- **One team per car park:** each team has its own Staff profile and rate, so staff pay the rate of the car park's team. A person who needs the staff rate at both car parks must be a member of both teams.
+
+Use one team per car park when staff rates differ by site.
 
 | | Car Park A | Car Park B |
 |---|---|---|
 | **Public rate** | £0.45 / kWh, applied to site A | £0.50 / kWh, applied to site B |
-| **Staff rate** | £0.35 / kWh, Staff profile A | £0.40 / kWh, Staff profile B |
-
-We still need to confirm with Monta:
-- whether each car park should be its own team, or share one team with a profile per car park
-- how a staff member on profile A is priced when charging at car park B (Q1)
+| **Staff rate** | £0.35 / kWh, Staff profile in team A | £0.40 / kWh, Staff profile in team B |
 
 ---
 
@@ -1094,6 +1107,7 @@ We still need to confirm with Monta:
 
 | Topic | Note |
 |---|---|
+| **Public price coverage** | Every charge point needs a public price group. Apply it at site level, and set it as the team default so new charge points get it automatically. |
 | **Server-to-server only** | Credentials and tokens never go to a browser or mobile app. |
 | **Rate limits** | The API is rate limited per credential and returns **429** when the limit is exceeded. GETs are retried automatically, honouring `Retry-After`. Writes aren't retried: they raise `MontaApiException`, so back off before trying again. The map route uses a "Fair-Use" rate limit policy. |
 | **Idempotency** | Writes are not retried automatically. Check state before repeating a failed write (see [10.7](#107-retries)). |
@@ -1108,21 +1122,22 @@ We still need to confirm with Monta:
 
 ## 13. Open Questions
 
-Every route in this document has been checked against Monta's docs. These questions are about how Monta behaves, so they need answers from Monta:
+Every route in this document has been checked against Monta's docs, and Monta has confirmed the pricing behaviour. One question remains:
 
 | # | Question |
 |---|---|
-| Q1 | The price resolution order in [section 4](#4-expected-pricing-behaviour). This includes how a member-level `priceGroupId` ranks against the profile's, and how a staff member is priced when charging at a different car park. |
-| Q2 | Does the staff (`member`) price group also need applying to the site, or is linking it through the profile enough? Does applying with `teamId` cover every team member? |
-| Q3 | How do we look up country IDs for `canPayForChargesCountryIds`? The sites list refers to a countries endpoint. |
+| Q1 | How do we look up country IDs for `canPayForChargesCountryIds`? The sites list refers to a countries endpoint. |
 
 **Not yet checked (low priority).** These are details to look up on Monta's docs pages when they're first needed. They don't need raising with Monta:
 - the format of `masterPrice` and `fees` on price group create, and how currency is set
 - the request bodies for `PATCH /team-member-profiles/{id}`, `PATCH /team-members/{id}`, `PATCH /sites/{siteId}` and `PUT /price-groups/{id}`
 - whether `page`/`perPage` work the same on the charges, charge points, price groups and team members lists
 - the exact `/auth/token` response field names (the package accepts both camelCase and snake_case)
+- whether applying a price group with `teamId` assigns it to every existing team member (Monta's pricing answer didn't cover this)
 
 **Resolved:**
+- **Price resolution (Monta):** members pay their member price on the team's own charge points, everyone else pays the public price, and defaults are applied in advance. See [section 4](#4-pricing-behaviour).
+- **Staff price group on the site:** not needed. Staff get it through their profile.
 - **Token endpoint:** `/auth/token` under the new base URL is correct.
 - **`POST /teams` and `POST /sites`:** the bodies are documented in [step 1](#step-1--create-the-team-and-site).
 - **`POST /charges`:** `payingTeamId` and `chargePointId` are required, and `userId` is optional.
@@ -1140,3 +1155,4 @@ Every route in this document has been checked against Monta's docs. These questi
 | 1.3 | 1 Dec 2026 | Aligned with the package README. |
 | 1.4 | 2 Dec 2026 | Token endpoint confirmed. Added the `/members` body (`action`, `team_member_ids`), the allowed values for `role` and `teamWalletChargePaymentType`, full field tables for profiles and invites, the member management routes, a full route reference with statuses, and the package resource reference with examples. Fixed the open-questions numbering. Corrected the note on omitting the version header. |
 | 1.5 | 2 Dec 2026 | Aligned with package v2.1.0. Added team and site creation (step 1), the full team member routes (accept, reject, resend, bulk invite, transfer ownership, spending), charge point delete and map, odometer reading withdrawal, Teams and Sites resources, resource contracts, and empty-response handling. Updated 401 handling (automatic token refresh and one resend). Cut the open questions to the three that need Monta. |
+| 1.6 | 2 Dec 2026 | Aligned with package v2.1.1. Pricing behaviour confirmed by Monta (section 4): member prices apply on the team's own charge points, everyone else pays the public price, and defaults are applied in advance rather than as a fallback. Added `priceGroupId` to start a charge. Updated steps 3, 4 and 6 and the multiple car parks section (one team per car park for per-site staff rates). Open questions cut to one. |

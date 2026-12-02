@@ -39,7 +39,8 @@ class ChargesResource implements Listable, Findable
      * can't start the same charge twice.
      *
      * Required: payingTeamId and chargePointId. Optional: userId, the driver
-     * the charge is started on behalf of.
+     * the charge is started on behalf of, and priceGroupId, which forces that
+     * price group for this session instead of the normal pricing rules.
      *
      * @param  array<string, mixed> $payload  e.g. ['payingTeamId' => 10, 'chargePointId' => 123, 'userId' => 456]
      * @return array<string, mixed>

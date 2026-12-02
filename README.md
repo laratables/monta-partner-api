@@ -245,6 +245,7 @@ $charge = $charges->start([
     'payingTeamId'  => 10,   // required
     'chargePointId' => 123,  // required
     'userId'        => 456,  // optional: the driver the charge is for
+    'priceGroupId'  => 790,  // optional: force a price group for this session
 ]);
 $charges->stop($charge['id']); // charge ID, not charge point ID
 ```
