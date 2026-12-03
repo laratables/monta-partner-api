@@ -34,7 +34,7 @@ MONTA_CLIENT_SECRET=your-client-secret
 # Optional — these are the defaults:
 MONTA_BASE_URL=https://partner-api.monta.com/api/v1
 MONTA_API_VERSION=v1
-MONTA_CACHE_STORE=default      # any Laravel cache store
+MONTA_CACHE_STORE=             # any Laravel cache store; empty = app default
 MONTA_HTTP_TIMEOUT=30
 MONTA_HTTP_CONNECT_TIMEOUT=10
 ```

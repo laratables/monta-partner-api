@@ -4,7 +4,7 @@
 
 | Item | Detail |
 |---|---|
-| **Version** | 1.6 (aligned with `laratables/monta-partner-api` v2.1.1) |
+| **Version** | 1.7 (aligned with `laratables/monta-partner-api` v2.1.2) |
 | **Date** | 2 December 2026 |
 | **Audience** | Internal technical staff only |
 | **API version** | v1 |
@@ -734,7 +734,7 @@ MONTA_CLIENT_SECRET=your-client-secret
 # Optional: these are the defaults
 MONTA_BASE_URL=https://partner-api.monta.com/api/v1
 MONTA_API_VERSION=v1
-MONTA_CACHE_STORE=default
+MONTA_CACHE_STORE=
 MONTA_HTTP_TIMEOUT=30
 MONTA_HTTP_CONNECT_TIMEOUT=10
 ```
@@ -743,7 +743,7 @@ MONTA_HTTP_CONNECT_TIMEOUT=10
 |---|---|---|
 | `monta.base_url` | `https://partner-api.monta.com/api/v1` | API base URL |
 | `monta.version` | `v1` | Value of the `Monta-Version` header |
-| `monta.cache.store` | `default` | Laravel cache store for the token |
+| `monta.cache.store` | `null` (app default store) | Laravel cache store for the token. Empty or `default` also uses the app default |
 | `monta.cache.key` | `monta_access_token` | Cache key |
 | `monta.cache.ttl_buffer_seconds` | `30` | Refresh this many seconds before expiry |
 | `monta.http.timeout` | `30` | Request timeout (seconds) |
@@ -1156,3 +1156,4 @@ Every route in this document has been checked against Monta's docs, and Monta ha
 | 1.4 | 2 Dec 2026 | Token endpoint confirmed. Added the `/members` body (`action`, `team_member_ids`), the allowed values for `role` and `teamWalletChargePaymentType`, full field tables for profiles and invites, the member management routes, a full route reference with statuses, and the package resource reference with examples. Fixed the open-questions numbering. Corrected the note on omitting the version header. |
 | 1.5 | 2 Dec 2026 | Aligned with package v2.1.0. Added team and site creation (step 1), the full team member routes (accept, reject, resend, bulk invite, transfer ownership, spending), charge point delete and map, odometer reading withdrawal, Teams and Sites resources, resource contracts, and empty-response handling. Updated 401 handling (automatic token refresh and one resend). Cut the open questions to the three that need Monta. |
 | 1.6 | 2 Dec 2026 | Aligned with package v2.1.1. Pricing behaviour confirmed by Monta (section 4): member prices apply on the team's own charge points, everyone else pays the public price, and defaults are applied in advance rather than as a fallback. Added `priceGroupId` to start a charge. Updated steps 3, 4 and 6 and the multiple car parks section (one team per car park for per-site staff rates). Open questions cut to one. |
+| 1.7 | 3 Dec 2026 | Aligned with package v2.1.2. `monta.cache.store` now defaults to the app's default cache store (the old `default` value threw `Cache store [default] is not defined`). |

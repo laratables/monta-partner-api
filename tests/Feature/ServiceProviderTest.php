@@ -7,6 +7,7 @@ use Monta\PartnerApi\Contracts\MontaClientInterface;
 use Monta\PartnerApi\Facades\Monta;
 use Monta\PartnerApi\Http\MontaClient;
 use Monta\PartnerApi\Tests\TestCase;
+use PHPUnit\Framework\Attributes\DataProvider;
 
 class ServiceProviderTest extends TestCase
 {
@@ -30,6 +31,24 @@ class ServiceProviderTest extends TestCase
         $client = $this->app->make('monta');
 
         $this->assertInstanceOf(MontaClient::class, $client);
+    }
+
+    #[DataProvider('defaultCacheStoreValues')]
+    public function test_default_cache_store_values_use_the_app_default_store(?string $store): void
+    {
+        config(['monta.cache.store' => $store]);
+        $this->app->forgetInstance(MontaClientInterface::class);
+
+        $this->assertInstanceOf(MontaClient::class, $this->app->make(MontaClientInterface::class));
+    }
+
+    public static function defaultCacheStoreValues(): array
+    {
+        return [
+            'null'    => [null],
+            'empty'   => [''],
+            'default' => ['default'],
+        ];
     }
 
     public function test_config_is_merged(): void

@@ -7,6 +7,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [2.1.2] - 2026-12-03
+
+### Fixed
+- The default `MONTA_CACHE_STORE` no longer throws `Cache store [default] is not defined`. An empty value or `default` now uses the application's default cache store
+
+### Changed
+- Technical documentation v1.7: `monta.cache.store` default updated
+
 ## [2.1.1] - 2026-12-02
 
 ### Changed

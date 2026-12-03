@@ -33,11 +33,12 @@ return [
     | Access tokens are short-lived. The client caches them using Laravel's
     | cache store below. Set ttl_buffer_seconds to refresh the token this
     | many seconds before it actually expires (avoids clock-skew races).
+    | Leave the store null to use the application's default cache store.
     |
     */
 
     'cache' => [
-        'store'              => env('MONTA_CACHE_STORE', 'default'),
+        'store'              => env('MONTA_CACHE_STORE'),
         'key'                => 'monta_access_token',
         'ttl_buffer_seconds' => 30,
     ],

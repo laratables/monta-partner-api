@@ -20,8 +20,12 @@ class MontaServiceProvider extends ServiceProvider
             /** @var array<string, mixed> $config */
             $config = $app['config']->get('monta');
 
+            // null, '' or 'default' all mean the application's default cache store
+            $store = $config['cache']['store'] ?? null;
+            $store = in_array($store, [null, '', 'default'], true) ? null : $store;
+
             return new MontaClient(
-                cache:  $app['cache']->store($config['cache']['store'] ?? null),
+                cache:  $app['cache']->store($store),
                 config: $config,
             );
         });
